@@ -1,21 +1,53 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { LogLine } from './game/types';
 import { HEROES, HERO_SKILL_INFO, type HeroDef } from './game/heroes';
 import { GameSession, type BuffDef, type ItemDef } from './game/session';
+import { saveSessionToVK, loadSessionFromVK, clearSessionInVK } from './game/vkStorage';
 
 export default function App() {
   const [session, setSession] = useState<GameSession | null>(null);
+  const [saved, setSaved] = useState<GameSession | null>(null);
   const [tick, setTick] = useState(0);
   const rerender = () => setTick(t => t + 1);
+
+  useEffect(() => {
+    (async () => {
+      const raw = await loadSessionFromVK();
+      if (raw) {
+        try {
+          const s = GameSession.fromJSON(raw);
+          if (s.phase !== 'select') setSaved(s);
+        } catch { /* битое сохранение — игнорируем */ }
+      }
+    })();
+  }, []);
+
+  const persist = async (s: GameSession) => {
+    try { await saveSessionToVK(s.toJSON()); } catch { /* ignore */ }
+  };
 
   const startGame = (heroId: HeroDef['id']) => {
     const s = new GameSession(heroId);
     setSession(s);
+    setSaved(null);
     s.startFight();
+    persist(s);
     rerender();
   };
 
-  const reset = () => { setSession(null); rerender(); };
+  const continueGame = () => {
+    if (!saved) return;
+    setSession(saved);
+    setSaved(null);
+    rerender();
+  };
+
+  const reset = async () => {
+  setSession(null);
+  setSaved(null);
+  clearSessionInVK().catch(() => {});
+  rerender();
+  };
 
   return (
     <main className="app-shell">
@@ -32,14 +64,18 @@ export default function App() {
         )}
       </header>
 
-      {!session && <SelectScreen onStart={startGame} />}
+      {!session && !saved && <SelectScreen onStart={startGame} />}
+
+      {!session && saved && (
+        <ContinueScreen session={saved} onContinue={continueGame} onReset={reset} />
+      )}
 
       {session && session.phase === 'battle' && session.boss && (
-        <BattleScreen session={session} rerender={rerender} />
+        <BattleScreen session={session} rerender={rerender} persist={persist} />
       )}
 
       {session && session.phase === 'shops' && (
-        <ShopScreen session={session} rerender={rerender} />
+        <ShopScreen session={session} rerender={rerender} persist={persist} />
       )}
 
       {session && (session.phase === 'won' || session.phase === 'lost') && (
@@ -47,10 +83,28 @@ export default function App() {
       )}
 
       <footer>
-        <span>Прототип 0.2 · ядро перенесено из Python</span>
+        <span>Прототип 0.3 · сохранение в VK Storage</span>
         <span>Логика и баланс — из исходного RPGbot.py</span>
       </footer>
     </main>
+  );
+}
+
+// ---------- Экран продолжения ----------
+function ContinueScreen({ session, onContinue, onReset }: {
+  session: GameSession; onContinue: () => void; onReset: () => void;
+}) {
+  return (
+    <section className="screen result-screen">
+      <div className="result-icon">💾</div>
+      <div className="eyebrow">НАЙДЕНО СОХРАНЕНИЕ</div>
+      <h2>Продолжить прохождение?</h2>
+      <p>Герой: {session.player.name}. Победы: {session.winRate}/9.</p>
+      <div className="actions" style={{ justifyContent: 'center' }}>
+        <button className="primary-btn" onClick={onContinue}>Продолжить →</button>
+        <button className="secondary-btn" onClick={onReset}>Начать заново</button>
+      </div>
+    </section>
   );
 }
 
@@ -100,13 +154,16 @@ function SelectScreen({ onStart }: { onStart: (id: HeroDef['id']) => void }) {
 }
 
 // ---------- Бой ----------
-function BattleScreen({ session, rerender }: { session: GameSession; rerender: () => void }) {
+function BattleScreen({ session, rerender, persist }: {
+  session: GameSession; rerender: () => void;
+  persist: (s: GameSession) => Promise<void>;
+}) {
   const { player, boss } = session;
   if (!boss) return null;
 
-  const doAttack = () => { session.playerAttack(); rerender(); };
-  const doSkill = () => { session.playerSkill(); rerender(); };
-  const doItem = () => { session.useItem(); rerender(); };
+  const doAttack = () => { session.playerAttack(); rerender(); persist(session); };
+  const doSkill = () => { session.playerSkill(); rerender(); persist(session); };
+  const doItem = () => { session.useItem(); rerender(); persist(session); };
 
   const skillDisabled = player.silence || player.stanTimer > 0 || player.cooldown > 0;
 
@@ -151,11 +208,14 @@ function BattleScreen({ session, rerender }: { session: GameSession; rerender: (
 }
 
 // ---------- Магазины ----------
-function ShopScreen({ session, rerender }: { session: GameSession; rerender: () => void }) {
-  const choose = (kind: 'items' | 'stats') => { session.chooseShop(kind); rerender(); };
-  const pickBuff = (b: BuffDef) => { session.chooseBuff(b); rerender(); };
-  const pickItem = (i: ItemDef) => { session.chooseItem(i); rerender(); };
-  const next = () => { session.nextFight(); rerender(); };
+function ShopScreen({ session, rerender, persist }: {
+  session: GameSession; rerender: () => void;
+  persist: (s: GameSession) => Promise<void>;
+}) {
+  const choose = (kind: 'items' | 'stats') => { session.chooseShop(kind); rerender(); persist(session); };
+  const pickBuff = (b: BuffDef) => { session.chooseBuff(b); rerender(); persist(session); };
+  const pickItem = (i: ItemDef) => { session.chooseItem(i); rerender(); persist(session); };
+  const next = () => { session.nextFight(); rerender(); persist(session); };
 
   return (
     <section className="screen result-screen">

@@ -471,7 +471,7 @@ export class GameSession {
   }
 
   // ---------- Сериализация ----------
-  toJSON() {
+    toJSON() {
     return {
       heroId: this.player.heroId,
       player: this.player,
@@ -480,6 +480,22 @@ export class GameSession {
       usedBuffs: this.usedBuffs,
       usedItems: this.usedItems,
       phase: this.phase,
+      boss: this.boss,
+      fs: this.fs ? {
+        poisonDamage: this.fs.poisonDamage,
+        winRate: this.fs.winRate,
+        playerAttackDamage: this.fs.playerAttackDamage,
+        bossAttackDamage: this.fs.bossAttackDamage,
+        lifestealHeal: this.fs.lifestealHeal,
+        returnalDamage: this.fs.returnalDamage,
+        sanyaSkillDamage: this.fs.sanyaSkillDamage,
+        kolyaHackDamageValue: this.fs.kolyaHackDamageValue,
+      } : null,
+      location: this.location,
+      log: this.log,
+      shopChoice: this.shopChoice,
+      buffOffers: this.buffOffers,
+      itemOffers: this.itemOffers,
     };
   }
 
@@ -491,6 +507,35 @@ export class GameSession {
     s.usedBuffs = data.usedBuffs ?? [];
     s.usedItems = data.usedItems ?? [];
     s.phase = data.phase ?? 'select';
+    s.location = data.location ?? null;
+    s.log = data.log ?? [];
+    s.shopChoice = data.shopChoice ?? null;
+    s.buffOffers = data.buffOffers ?? [];
+    s.itemOffers = data.itemOffers ?? [];
+
+    if (data.boss) s.boss = data.boss;
+
+    // Восстанавливаем FightState с привязкой к восстановленным player/boss
+    if (data.fs && s.boss) {
+      s.fs = {
+        player: s.player,
+        boss: s.boss,
+        poisonDamage: data.fs.poisonDamage,
+        winRate: data.fs.winRate,
+        playerAttackDamage: data.fs.playerAttackDamage ?? 0,
+        bossAttackDamage: data.fs.bossAttackDamage ?? 0,
+        lifestealHeal: data.fs.lifestealHeal ?? 0,
+        returnalDamage: data.fs.returnalDamage ?? 0,
+        sanyaSkillDamage: data.fs.sanyaSkillDamage ?? 0,
+        kolyaHackDamageValue: data.fs.kolyaHackDamageValue ?? 0,
+      };
+    }
+
+    // Если бой был, но boss/fs почему-то потерялись — стартуем новый
+    if (s.phase === 'battle' && (!s.boss || !s.fs)) {
+      s.startFight();
+    }
+
     return s;
   }
 }
