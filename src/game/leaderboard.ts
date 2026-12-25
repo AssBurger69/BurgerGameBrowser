@@ -15,7 +15,7 @@ export async function upsertLeaderboard(entry: {
   photoUrl?: string;
   wins: number;
 }): Promise<void> {
-  await supabase.from('leaderboard').upsert({
+  const { error } = await supabase.from('leaderboard').upsert({
     vk_id: entry.vkId,
     first_name: entry.firstName ?? null,
     last_name: entry.lastName ?? null,
@@ -23,6 +23,7 @@ export async function upsertLeaderboard(entry: {
     wins: entry.wins,
     updated_at: new Date().toISOString(),
   });
+  if (error) throw new Error(error.message);
 }
 
 export async function getLeaderboard(): Promise<LeaderboardEntry[]> {
@@ -31,6 +32,6 @@ export async function getLeaderboard(): Promise<LeaderboardEntry[]> {
     .select('*')
     .order('wins', { ascending: false })
     .limit(50);
-  if (error) throw error;
+  if (error) throw new Error(error.message);
   return data ?? [];
 }

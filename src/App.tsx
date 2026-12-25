@@ -3,10 +3,36 @@ import type { LogLine } from './game/types';
 import { HEROES, HERO_SKILL_INFO, type HeroDef } from './game/heroes';
 import { GameSession, type BuffDef, type ItemDef } from './game/session';
 import { saveSessionToVK, loadSessionFromVK, clearSessionInVK } from './game/vkStorage';
+import { upsertLeaderboard, getLeaderboard, type LeaderboardEntry } from './game/leaderboard';
+
+type VkUser = { vkId: number; firstName?: string; lastName?: string; photoUrl?: string };
+
+// Получаем пользователя VK. Вне VK возвращаем null.
+async function getVkUser(): Promise<VkUser | null> {
+  try {
+    const bridge = (await import('@vkontakte/vk-bridge')).default;
+    const initResult = await Promise.race([
+      bridge.send('VKWebAppInit'),
+      new Promise(resolve => setTimeout(() => resolve(null), 500)),
+    ]);
+    if (!initResult) return null;
+    const user = await bridge.send('VKWebAppGetUserInfo');
+    return {
+      vkId: user.id,
+      firstName: user.first_name,
+      lastName: user.last_name,
+      photoUrl: user.photo_200,
+    };
+  } catch {
+    return null;
+  }
+}
 
 export default function App() {
   const [session, setSession] = useState<GameSession | null>(null);
   const [saved, setSaved] = useState<GameSession | null>(null);
+  const [vkUser, setVkUser] = useState<VkUser | null>(null);
+  const [showLeaderboard, setShowLeaderboard] = useState(false);
   const [tick, setTick] = useState(0);
   const rerender = () => setTick(t => t + 1);
 
@@ -19,11 +45,28 @@ export default function App() {
           if (s.phase !== 'select') setSaved(s);
         } catch { /* битое сохранение — игнорируем */ }
       }
+      // VK user грузим отдельно и не блокируем сохранение
+      getVkUser().then(setVkUser).catch(() => {});
     })();
   }, []);
 
   const persist = async (s: GameSession) => {
     try { await saveSessionToVK(s.toJSON()); } catch { /* ignore */ }
+  };
+
+  const postLeaderboardIfFinished = async (s: GameSession) => {
+    if (!vkUser) return;
+    if (s.phase === 'won' || s.winRate >= 9) {
+      try {
+        await upsertLeaderboard({
+          vkId: vkUser.vkId,
+          firstName: vkUser.firstName,
+          lastName: vkUser.lastName,
+          photoUrl: vkUser.photoUrl,
+          wins: s.winRate,
+        });
+      } catch { /* ignore */ }
+    }
   };
 
   const startGame = (heroId: HeroDef['id']) => {
@@ -43,10 +86,10 @@ export default function App() {
   };
 
   const reset = async () => {
-  setSession(null);
-  setSaved(null);
-  clearSessionInVK().catch(() => {});
-  rerender();
+    setSession(null);
+    setSaved(null);
+    clearSessionInVK().catch(() => {});
+    rerender();
   };
 
   return (
@@ -57,11 +100,16 @@ export default function App() {
           <div className="eyebrow">BROWSER RPG · PROTOTYPE</div>
           <h1>Бургерный рогалик</h1>
         </div>
-        {session && (
-          <div className="top-meta">
-            <span>Победы: {session.winRate}/9</span>
-          </div>
-        )}
+        <div className="top-meta">
+          {session && <span>Победы: {session.winRate}/9</span>}
+          <button
+            className="secondary-btn"
+            style={{ padding: '6px 10px', fontSize: 11 }}
+            onClick={() => setShowLeaderboard(true)}
+          >
+            🏆 Рейтинг
+          </button>
+        </div>
       </header>
 
       {!session && !saved && <SelectScreen onStart={startGame} />}
@@ -79,11 +127,13 @@ export default function App() {
       )}
 
       {session && (session.phase === 'won' || session.phase === 'lost') && (
-        <ResultScreen session={session} onReset={reset} />
+        <ResultScreen session={session} onReset={reset} onVictory={postLeaderboardIfFinished} />
       )}
 
+      {showLeaderboard && <LeaderboardModal onClose={() => setShowLeaderboard(false)} />}
+
       <footer>
-        <span>Прототип 0.3 · сохранение в VK Storage</span>
+        <span>Прототип 0.4 · VK Storage + Supabase</span>
         <span>Логика и баланс — из исходного RPGbot.py</span>
       </footer>
     </main>
@@ -269,8 +319,12 @@ function ShopScreen({ session, rerender, persist }: {
 }
 
 // ---------- Результат ----------
-function ResultScreen({ session, onReset }: { session: GameSession; onReset: () => void }) {
+function ResultScreen({ session, onReset, onVictory }: {
+  session: GameSession; onReset: () => void;
+  onVictory: (s: GameSession) => Promise<void>;
+}) {
   const won = session.phase === 'won';
+  useEffect(() => { onVictory(session); }, []);
   return (
     <section className="screen result-screen">
       <div className="result-icon">{won ? '🏆' : '☠'}</div>
@@ -279,6 +333,46 @@ function ResultScreen({ session, onReset }: { session: GameSession; onReset: () 
       <p>{won ? 'Ты прошёл девять побед и добрался до финала.' : 'Можно начать новое прохождение и попробовать другую тактику.'}</p>
       <button className="primary-btn" onClick={onReset}>Новое прохождение →</button>
     </section>
+  );
+}
+
+// ---------- Модалка рейтинга ----------
+function LeaderboardModal({ onClose }: { onClose: () => void }) {
+  const [rows, setRows] = useState<LeaderboardEntry[] | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    getLeaderboard().then(setRows).catch((e: any) => setErr(e?.message ?? String(e)));
+  }, []);
+
+  return (
+    <div style={{
+      position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)',
+      display: 'grid', placeItems: 'center', zIndex: 100, padding: 20,
+    }} onClick={onClose}>
+      <div className="upgrade-panel" style={{ maxWidth: 520, width: '100%', maxHeight: '80vh', overflow: 'auto' }}
+        onClick={e => e.stopPropagation()}>
+        <div className="eyebrow">ТАБЛИЦА ЛИДЕРОВ</div>
+        <h3 style={{ marginTop: 6 }}>Топ-50 игроков</h3>
+        {err && <p style={{ color: '#e5a0a0' }}>{err}</p>}
+        {!rows && !err && <p>Загрузка…</p>}
+        {rows && rows.length === 0 && <p>Пока никто не играл.</p>}
+        {rows && rows.length > 0 && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, margin: '14px 0' }}>
+            {rows.map((r, idx) => (
+              <div key={r.vk_id} style={{
+                display: 'flex', justifyContent: 'space-between',
+                padding: '8px 10px', border: '1px solid #30394b', borderRadius: 8,
+              }}>
+                <span>#{idx + 1} {r.first_name ?? 'Игрок'} {r.last_name ?? ''}</span>
+                <b>{r.wins} 🏆</b>
+              </div>
+            ))}
+          </div>
+        )}
+        <button className="secondary-btn" onClick={onClose}>Закрыть</button>
+      </div>
+    </div>
   );
 }
 
