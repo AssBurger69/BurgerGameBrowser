@@ -8,13 +8,13 @@ import {
   type FightState,
 } from './fight';
 import {
-  chance, damageUp, damageUpProcent, damageDown, damageDownProcent,
+  damageUp, damageUpProcent, damageDownProcent,
   healthUp, healthUpProcent, healthDown, healthDownProcent,
   criticalChanceUp, lifestealUp, regenerationUp,
 } from './effects';
 import {
   BRATISHKI_HEALTH_UP, STAS_DAMAGE_UP,
-  VIV_TRAVMAT, DONER_EVERLAST, DONER_COLA, DONER_SOCK, DONER_HARCHOK, DONER_KOLBAS,
+  VIV_TRAVMAT, DONER_EVERLAST, DONER_SOCK, DONER_HARCHOK, DONER_KOLBAS,
   SLEDOVATEL_DRUGS, SLEDOVATEL_DAMAGE_DOWN,
 } from './constants';
 
@@ -94,9 +94,11 @@ export class GameSession {
   buffOffers: BuffDef[] = [];
   itemOffers: ItemDef[] = [];
   location: LocationDef | null = null;
+  locationEffects: string[] = [];
   shopChoice: 'items' | 'stats' | null = null;
   log: LogLine[] = [];
-  phase: 'select' | 'battle' | 'shops' | 'won' | 'lost' = 'select';
+  phase: 'menu' | 'intro' | 'battle' | 'victory' | 'shop' | 'shopResult' | 'lost' | 'won' = 'menu';
+  lastShopGain: { name: string; description: string; stats: string[] } | null = null;
 
   constructor(heroId: HeroId) {
     this.player = createPlayer(heroId);
@@ -109,8 +111,8 @@ export class GameSession {
     this.log = this.log.slice(0, 30);
   }
 
-  // ---------- Старт боя ----------
-  startFight(): void {
+  // ---------- Подбор босса и локации, экран вступления ----------
+  prepareFight(): void {
     let bossName: string;
     if (this.winRate < 3) {
       const pool = EASY_BOSSES.filter(n => !this.usedBosses.includes(n));
@@ -126,8 +128,7 @@ export class GameSession {
     }
 
     if (bossName === BOSS_NAMES.Sasha && this.player.heroId !== 'sanya') {
-      this.addLog(BOSS_STRINGS.sashaCancel, 'system');
-      return this.startFight();
+      return this.prepareFight();
     }
 
     this.boss = createBoss(bossName, this.player);
@@ -141,6 +142,13 @@ export class GameSession {
     this.applyPreludeSkill(bossName);
     this.applyRandomLocation();
 
+    this.log = [];
+    this.phase = 'intro';
+  }
+
+  // ---------- Начало боя после вступления ----------
+  startFight(): void {
+    if (!this.boss) return;
     this.fs = createFightState(this.player, this.boss, this.winRate);
     this.log = [];
     this.addLog(`На пути появился босс: ${this.boss.name}. ${this.boss.description}`, 'system');
@@ -189,42 +197,49 @@ export class GameSession {
   private applyRandomLocation(): void {
     const loc = LOCATIONS[Math.floor(Math.random() * LOCATIONS.length)];
     this.location = loc;
+    this.locationEffects = [];
     const { player, boss } = this;
     this.addLog(`${loc.icon} Локация: ${loc.name}. ${loc.description}`, 'system');
 
-    if (loc.health < 0) healthDownProcent(player, -loc.health);
-    else if (loc.health > 0) healthUpProcent(player, loc.health);
-    if (loc.damage < 0) damageDownProcent(player, -loc.damage);
-    else if (loc.damage > 0) damageUpProcent(player, loc.damage);
-    if (loc.criticalChance < 0) player.criticalChance += loc.criticalChance;
-    else if (loc.criticalChance > 0) criticalChanceUp(player, loc.criticalChance);
+    if (loc.health < 0) { healthDownProcent(player, -loc.health); this.locationEffects.push(`${loc.health}% HP`); }
+    else if (loc.health > 0) { healthUpProcent(player, loc.health); this.locationEffects.push(`+${loc.health}% HP`); }
+    if (loc.damage < 0) { damageDownProcent(player, -loc.damage); this.locationEffects.push(`${loc.damage}% урона`); }
+    else if (loc.damage > 0) { damageUpProcent(player, loc.damage); this.locationEffects.push(`+${loc.damage}% урона`); }
+    if (loc.criticalChance < 0) { player.criticalChance += loc.criticalChance; this.locationEffects.push(`${loc.criticalChance}% крита`); }
+    else if (loc.criticalChance > 0) { criticalChanceUp(player, loc.criticalChance); this.locationEffects.push(`+${loc.criticalChance}% крита`); }
 
     if (loc.name === 'Город Богов' && boss?.name === BOSS_NAMES.Chaikovskii) {
       healthUpProcent(boss, 10); damageUpProcent(boss, 10); criticalChanceUp(boss, 10);
+      this.locationEffects.push('Чайковский усилен');
       this.addLog('Чайковский здесь чувствует приток самопиздатости', 'bad');
     }
     if (loc.name === 'Хата Колбаса' && boss?.name === BOSS_NAMES.Doner) {
       healthUp(boss, DONER_KOLBAS);
+      this.locationEffects.push('Донер усилен');
       this.addLog('Ой ой, Донер у Колбаса стал крепче', 'bad');
     }
     if (loc.name === 'Бэд Трип') {
       if (player.heroId === 'temich') {
+        this.locationEffects.push('Темыч игнорирует эффект');
         this.addLog('Темыч так и не понял что был в бэде, а значит этого не было!', 'good');
       } else if (player.heroId === 'kolya') {
         healthUp(player, 300); damageUp(player, 100);
+        this.locationEffects.push('Коля: +300 HP, +100 урона');
         this.addLog('Коля любит бэд трипы +300 HP, +100 урона', 'good');
       }
     }
     if (loc.name === 'Молебка' && player.heroId === 'toshik') {
+      this.locationEffects.push('Тошик игнорирует штраф');
       this.addLog('Но Тошика так просто не измотаешь', 'good');
     }
     if (loc.name === 'Дрочильня' && player.heroId === 'sanya') {
       criticalChanceUp(player, 10);
+      this.locationEffects.push('Саня: +10% крита');
       this.addLog('Да, Саша? +10% крита', 'good');
     }
     if (loc.name === '25й этаж') {
-      if (player.heroId === 'kolya') { healthDownProcent(player, 20); this.addLog('Коле здесь явно не место −20% HP', 'bad'); }
-      else if (player.heroId === 'mitya') { healthUpProcent(player, 20); this.addLog('Митя тут, как рыба в воде +20% HP', 'good'); }
+      if (player.heroId === 'kolya') { healthDownProcent(player, 20); this.locationEffects.push('Коля: −20% HP'); this.addLog('Коле здесь явно не место −20% HP', 'bad'); }
+      else if (player.heroId === 'mitya') { healthUpProcent(player, 20); this.locationEffects.push('Митя: +20% HP'); this.addLog('Митя тут, как рыба в воде +20% HP', 'good'); }
     }
   }
 
@@ -269,7 +284,7 @@ export class GameSession {
       this.addLog('Король Макар повержен. Прохождение завершено!', 'good');
       return;
     }
-    this.phase = 'shops';
+    this.phase = 'victory';
     this.boss = null;
     this.fs = null;
   }
@@ -286,6 +301,7 @@ export class GameSession {
       this.itemOffers = this.pickThreeItems();
       this.addLog(`Лавка Серого Стаса: +${STAS_DAMAGE_UP} урона. Выбери один из трёх предметов.`, 'good');
     }
+    this.phase = 'shop';
   }
 
   private pickThreeBuffs(): BuffDef[] {
@@ -312,40 +328,35 @@ export class GameSession {
 
   chooseBuff(buff: BuffDef): void {
     this.usedBuffs = this.usedBuffs.filter(n => n !== buff.name);
-    if (buff.health > 0) healthUpProcent(this.player, buff.health);
-    else if (buff.health < 0) healthDownProcent(this.player, -buff.health);
-    if (buff.damage > 0) damageUpProcent(this.player, buff.damage);
-    if (buff.criticalChance > 0) criticalChanceUp(this.player, buff.criticalChance);
-    if (buff.lifesteal > 0) lifestealUp(this.player, buff.lifesteal);
+    const stats: string[] = [];
+    if (buff.health > 0) { healthUpProcent(this.player, buff.health); stats.push(`+${buff.health}% HP`); }
+    else if (buff.health < 0) { healthDownProcent(this.player, -buff.health); stats.push(`${buff.health}% HP`); }
+    if (buff.damage > 0) { damageUpProcent(this.player, buff.damage); stats.push(`+${buff.damage}% урона`); }
+    if (buff.criticalChance > 0) { criticalChanceUp(this.player, buff.criticalChance); stats.push(`+${buff.criticalChance}% крита`); }
+    if (buff.lifesteal > 0) { lifestealUp(this.player, buff.lifesteal); stats.push(`+${buff.lifesteal}% вампиризма`); }
     if (!this.player.allItems.includes(buff.name)) this.player.allItems.push(buff.name);
-    this.addLog(`Получен бафф: ${buff.name}. ${buff.description}`, 'good');
+    this.lastShopGain = { name: buff.name, description: buff.description, stats };
     this.shopChoice = null;
     this.buffOffers = [];
-    this.nextFight();
+    this.phase = 'shopResult';
   }
 
   chooseItem(item: ItemDef): void {
     this.usedItems = this.usedItems.filter(n => n !== item.name);
     this.player.item = item.name;
     if (!this.player.allItems.includes(item.name)) this.player.allItems.push(item.name);
-    this.addLog(`Получен предмет: ${item.name}. ${item.description}`, 'good');
+    this.lastShopGain = { name: item.name, description: item.description, stats: [] };
     this.shopChoice = null;
     this.itemOffers = [];
-    this.nextFight();
-  }
-
-  skipShop(): void {
-    this.shopChoice = null;
-    this.buffOffers = [];
-    this.itemOffers = [];
-    this.nextFight();
+    this.phase = 'shopResult';
   }
 
   nextFight(): void {
     this.shopChoice = null;
     this.buffOffers = [];
     this.itemOffers = [];
-    this.startFight();
+    this.lastShopGain = null;
+    this.prepareFight();
   }
 
   // ---------- Использование предмета в бою ----------
@@ -471,7 +482,7 @@ export class GameSession {
   }
 
   // ---------- Сериализация ----------
-    toJSON() {
+  toJSON() {
     return {
       heroId: this.player.heroId,
       player: this.player,
@@ -492,10 +503,12 @@ export class GameSession {
         kolyaHackDamageValue: this.fs.kolyaHackDamageValue,
       } : null,
       location: this.location,
+      locationEffects: this.locationEffects,
       log: this.log,
       shopChoice: this.shopChoice,
       buffOffers: this.buffOffers,
       itemOffers: this.itemOffers,
+      lastShopGain: this.lastShopGain,
     };
   }
 
@@ -506,16 +519,17 @@ export class GameSession {
     s.usedBosses = data.usedBosses ?? [];
     s.usedBuffs = data.usedBuffs ?? [];
     s.usedItems = data.usedItems ?? [];
-    s.phase = data.phase ?? 'select';
+    s.phase = data.phase ?? 'menu';
     s.location = data.location ?? null;
+    s.locationEffects = data.locationEffects ?? [];
     s.log = data.log ?? [];
     s.shopChoice = data.shopChoice ?? null;
     s.buffOffers = data.buffOffers ?? [];
     s.itemOffers = data.itemOffers ?? [];
+    s.lastShopGain = data.lastShopGain ?? null;
 
     if (data.boss) s.boss = data.boss;
 
-    // Восстанавливаем FightState с привязкой к восстановленным player/boss
     if (data.fs && s.boss) {
       s.fs = {
         player: s.player,
@@ -531,9 +545,8 @@ export class GameSession {
       };
     }
 
-    // Если бой был, но boss/fs почему-то потерялись — стартуем новый
     if (s.phase === 'battle' && (!s.boss || !s.fs)) {
-      s.startFight();
+      s.prepareFight();
     }
 
     return s;

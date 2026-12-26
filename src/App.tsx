@@ -7,25 +7,17 @@ import { upsertLeaderboard, getLeaderboard, type LeaderboardEntry } from './game
 
 type VkUser = { vkId: number; firstName?: string; lastName?: string; photoUrl?: string };
 
-// Получаем пользователя VK. Вне VK возвращаем null.
 async function getVkUser(): Promise<VkUser | null> {
   try {
     const bridge = (await import('@vkontakte/vk-bridge')).default;
-    const initResult = await Promise.race([
+    const init = await Promise.race([
       bridge.send('VKWebAppInit'),
       new Promise(resolve => setTimeout(() => resolve(null), 500)),
     ]);
-    if (!initResult) return null;
+    if (!init) return null;
     const user = await bridge.send('VKWebAppGetUserInfo');
-    return {
-      vkId: user.id,
-      firstName: user.first_name,
-      lastName: user.last_name,
-      photoUrl: user.photo_200,
-    };
-  } catch {
-    return null;
-  }
+    return { vkId: user.id, firstName: user.first_name, lastName: user.last_name, photoUrl: user.photo_200 };
+  } catch { return null; }
 }
 
 export default function App() {
@@ -33,7 +25,7 @@ export default function App() {
   const [saved, setSaved] = useState<GameSession | null>(null);
   const [vkUser, setVkUser] = useState<VkUser | null>(null);
   const [showLeaderboard, setShowLeaderboard] = useState(false);
-  const [tick, setTick] = useState(0);
+  const [, setTick] = useState(0);
   const rerender = () => setTick(t => t + 1);
 
   useEffect(() => {
@@ -42,10 +34,9 @@ export default function App() {
       if (raw) {
         try {
           const s = GameSession.fromJSON(raw);
-          if (s.phase !== 'select') setSaved(s);
-        } catch { /* битое сохранение — игнорируем */ }
+          if (s.phase !== 'menu' && s.phase !== 'lost' && s.phase !== 'won') setSaved(s);
+        } catch { /* ignore */ }
       }
-      // VK user грузим отдельно и не блокируем сохранение
       getVkUser().then(setVkUser).catch(() => {});
     })();
   }, []);
@@ -54,7 +45,30 @@ export default function App() {
     try { await saveSessionToVK(s.toJSON()); } catch { /* ignore */ }
   };
 
-  const postLeaderboardIfFinished = async (s: GameSession) => {
+  const startNew = (heroId: HeroDef['id']) => {
+    const s = new GameSession(heroId);
+    setSession(s);
+    setSaved(null);
+    s.prepareFight();
+    persist(s);
+    rerender();
+  };
+
+  const continueGame = () => {
+    if (!saved) return;
+    setSession(saved);
+    setSaved(null);
+    rerender();
+  };
+
+  const backToMenu = () => {
+    setSession(null);
+    setSaved(null);
+    clearSessionInVK().catch(() => {});
+    rerender();
+  };
+
+  const onVictory = async (s: GameSession) => {
     if (!vkUser) return;
     if (s.phase === 'won' || s.winRate >= 9) {
       try {
@@ -69,269 +83,377 @@ export default function App() {
     }
   };
 
-  const startGame = (heroId: HeroDef['id']) => {
-    const s = new GameSession(heroId);
-    setSession(s);
-    setSaved(null);
-    s.startFight();
-    persist(s);
-    rerender();
-  };
-
-  const continueGame = () => {
-    if (!saved) return;
-    setSession(saved);
-    setSaved(null);
-    rerender();
-  };
-
-  const reset = async () => {
-    setSession(null);
-    setSaved(null);
-    clearSessionInVK().catch(() => {});
-    rerender();
-  };
-
   return (
-    <main className="app-shell">
-      <header className="topbar">
-        <div className="brand-mark">БР</div>
-        <div>
-          <div className="eyebrow">BROWSER RPG · PROTOTYPE</div>
-          <h1>Бургерный рогалик</h1>
-        </div>
-        <div className="top-meta">
-          {session && <span>Победы: {session.winRate}/9</span>}
-          <button
-            className="secondary-btn"
-            style={{ padding: '6px 10px', fontSize: 11 }}
-            onClick={() => setShowLeaderboard(true)}
-          >
-            🏆 Рейтинг
-          </button>
-        </div>
-      </header>
-
-      {!session && !saved && <SelectScreen onStart={startGame} />}
-
-      {!session && saved && (
-        <ContinueScreen session={saved} onContinue={continueGame} onReset={reset} />
+    <main className="shell">
+      {!session && (
+        <MenuScreen
+          hasSave={!!saved}
+          onContinue={continueGame}
+          onNewGameStart={startNew}
+          onLeaderboard={() => setShowLeaderboard(true)}
+        />
       )}
 
+      {session && session.phase === 'intro' && (
+        <IntroScreen
+          session={session}
+          onContinue={() => { session.startFight(); rerender(); persist(session); }}
+          onExit={backToMenu}
+        />
+      )}
       {session && session.phase === 'battle' && session.boss && (
-        <BattleScreen session={session} rerender={rerender} persist={persist} />
+        <BattleScreen session={session} rerender={rerender} persist={persist} onExit={backToMenu} />
       )}
-
-      {session && session.phase === 'shops' && (
-        <ShopScreen session={session} rerender={rerender} persist={persist} />
+      {session && session.phase === 'victory' && (
+        <VictoryScreen session={session} rerender={rerender} persist={persist} onExit={backToMenu} />
       )}
-
-      {session && (session.phase === 'won' || session.phase === 'lost') && (
-        <ResultScreen session={session} onReset={reset} onVictory={postLeaderboardIfFinished} />
+      {session && session.phase === 'shop' && (
+        <ShopScreen session={session} rerender={rerender} persist={persist} onExit={backToMenu} />
+      )}
+      {session && session.phase === 'shopResult' && (
+        <ShopResultScreen session={session} rerender={rerender} persist={persist} onExit={backToMenu} />
+      )}
+      {session && session.phase === 'lost' && (
+        <LostScreen onExit={backToMenu} onRestart={backToMenu} />
+      )}
+      {session && session.phase === 'won' && (
+        <WonScreen session={session} onExit={() => { onVictory(session); backToMenu(); }} />
       )}
 
       {showLeaderboard && <LeaderboardModal onClose={() => setShowLeaderboard(false)} />}
-
-      <footer>
-        <span>Прототип 0.4 · VK Storage + Supabase</span>
-        <span>Логика и баланс — из исходного RPGbot.py</span>
-      </footer>
     </main>
   );
 }
 
-// ---------- Экран продолжения ----------
-function ContinueScreen({ session, onContinue, onReset }: {
-  session: GameSession; onContinue: () => void; onReset: () => void;
+// ---------- Экран 0: Меню ----------
+function MenuScreen({ hasSave, onContinue, onNewGameStart, onLeaderboard }: {
+  hasSave: boolean;
+  onContinue: () => void;
+  onNewGameStart: (heroId: HeroDef['id']) => void;
+  onLeaderboard: () => void;
 }) {
+  const [showHeroes, setShowHeroes] = useState(false);
   return (
-    <section className="screen result-screen">
-      <div className="result-icon">💾</div>
-      <div className="eyebrow">НАЙДЕНО СОХРАНЕНИЕ</div>
-      <h2>Продолжить прохождение?</h2>
-      <p>Герой: {session.player.name}. Победы: {session.winRate}/9.</p>
-      <div className="actions" style={{ justifyContent: 'center' }}>
-        <button className="primary-btn" onClick={onContinue}>Продолжить →</button>
-        <button className="secondary-btn" onClick={onReset}>Начать заново</button>
+    <section className="screen menu-screen">
+      <div className="logo-block">
+        <div className="logo-title">BURGER<br />GAME</div>
+        <div className="logo-sub">BURGER SOLUTIONS</div>
       </div>
-    </section>
-  );
-}
-
-// ---------- Выбор героя ----------
-function SelectScreen({ onStart }: { onStart: (id: HeroDef['id']) => void }) {
-  const [picked, setPicked] = useState<HeroDef | null>(null);
-  return (
-    <section className="screen">
-      <div className="intro">
-        <div className="eyebrow">НОВОЕ ПРОХОЖДЕНИЕ</div>
-        <h2>Выбери персонажа</h2>
-        <p>Пять героев из оригинальной версии. Стартовые характеристики и способности перенесены из Python-проекта.</p>
-      </div>
-      <div className="hero-grid">
-        {HEROES.map(h => (
-          <button key={h.id} className={`hero-card ${picked?.id === h.id ? 'selected' : ''}`} onClick={() => setPicked(h)}>
-            <div className="hero-icon">{h.icon}</div>
-            <div className="hero-name">{h.name}</div>
-            <div className="hero-desc">{h.description}</div>
-            <div className="mini-stats">
-              <span>♥ {h.health}</span><span>⚔ {h.damage}</span><span>✦ {h.criticalChance}%</span>
-            </div>
-            <div className="card-skill">{h.skillName}</div>
-          </button>
-        ))}
-      </div>
-      {picked && (
-        <div className="selected-panel">
-          <div className="selected-avatar">{picked.icon}</div>
-          <div className="selected-info">
-            <div className="eyebrow">ВЫБРАННЫЙ ГЕРОЙ</div>
-            <h3>{picked.name}</h3>
-            <p>{HERO_SKILL_INFO[picked.id]}</p>
-            <div className="stat-row">
-              <div><small>Здоровье</small><b>{picked.health} HP</b></div>
-              <div><small>Урон</small><b>{picked.damage}</b></div>
-              <div><small>Крит</small><b>{picked.criticalChance}%</b></div>
-              <div><small>Уклонение</small><b>{picked.missChance}%</b></div>
-              <div><small>Вампиризм</small><b>{picked.lifesteal}%</b></div>
-            </div>
-          </div>
-          <button className="primary-btn" onClick={() => onStart(picked.id)}>Начать приключение <span>→</span></button>
+      {!showHeroes && (
+        <div className="menu-buttons">
+          {hasSave && <button className="pixel-btn primary" onClick={onContinue}>Продолжить</button>}
+          <button className="pixel-btn" onClick={() => setShowHeroes(true)}>Новая игра</button>
+          <button className="pixel-btn" onClick={onLeaderboard}>Рейтинг</button>
         </div>
       )}
+      {showHeroes && (
+        <HeroSelect
+          onStart={(id) => { setShowHeroes(false); onNewGameStart(id); }}
+          onBack={() => setShowHeroes(false)}
+        />
+      )}
+      <div className="dev-logo">лого разраба</div>
     </section>
   );
 }
 
-// ---------- Бой ----------
-function BattleScreen({ session, rerender, persist }: {
-  session: GameSession; rerender: () => void;
+// ---------- Экран 1: Выбор героя ----------
+function HeroSelect({ onStart, onBack }: {
+  onStart: (id: HeroDef['id']) => void;
+  onBack: () => void;
+}) {
+  const [picked, setPicked] = useState<HeroDef | null>(null);
+  return (
+    <section className="screen hero-select">
+      <h2 className="screen-title">Выбери героя</h2>
+      <div className="hero-list">
+        {HEROES.map(h => (
+          <div key={h.id} className={`hero-row ${picked?.id === h.id ? 'open' : ''}`}>
+            <button
+              className="pixel-btn hero-row-btn"
+              onClick={() => setPicked(picked?.id === h.id ? null : h)}
+            >
+              <span className="hero-icon">{h.icon}</span> {h.name}
+            </button>
+            {picked?.id === h.id && (
+              <div className="hero-details">
+                <div className="hero-desc">{h.description}</div>
+                <ul className="stat-list">
+                  <li>HP: <b>{h.health}</b></li>
+                  <li>Урон: <b>{h.damage}</b></li>
+                  <li>Шанс крита: <b>{h.criticalChance}%</b></li>
+                  <li>Шанс уклонения: <b>{h.missChance}%</b></li>
+                  <li>Вампиризм: <b>{h.lifesteal}%</b></li>
+                  <li>Регенерация: <b>{h.regeneration}</b></li>
+                </ul>
+                <div className="skill-info">{HERO_SKILL_INFO[h.id]}</div>
+                <button className="pixel-btn primary" onClick={() => onStart(h.id)}>Продолжить</button>
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+      <button className="pixel-btn" onClick={onBack}>Назад</button>
+    </section>
+  );
+}
+
+// ---------- Экран 2: Вступление ----------
+function IntroScreen({ session, onContinue, onExit }: {
+  session: GameSession;
+  onContinue: () => void;
+  onExit: () => void;
+}) {
+  return (
+    <section className="screen intro-screen">
+      <div className="intro-box">
+        <div className="intro-hello">Добро пожаловать в...</div>
+        <div className="intro-location">{session.location?.icon} {session.location?.name}</div>
+        <div className="intro-desc">{session.location?.description}</div>
+        {session.locationEffects.length > 0 && (
+          <div className="intro-effects">
+            <div className="intro-effects-title">Эффекты локации:</div>
+            <ul>
+              {session.locationEffects.map((e, i) => <li key={i}>{e}</li>)}
+            </ul>
+          </div>
+        )}
+      </div>
+      <div className="screen-actions">
+        <button className="pixel-btn primary" onClick={onContinue}>Продолжить</button>
+        <button className="pixel-btn" onClick={onExit}>Выход</button>
+      </div>
+    </section>
+  );
+}
+
+// ---------- Экран 3: Бой ----------
+function BattleScreen({ session, rerender, persist, onExit }: {
+  session: GameSession;
+  rerender: () => void;
   persist: (s: GameSession) => Promise<void>;
+  onExit: () => void;
 }) {
   const { player, boss } = session;
   if (!boss) return null;
 
-  const doAttack = () => { session.playerAttack(); rerender(); persist(session); };
-  const doSkill = () => { session.playerSkill(); rerender(); persist(session); };
-  const doItem = () => { session.useItem(); rerender(); persist(session); };
+  const act = (fn: () => void) => { fn(); rerender(); persist(session); };
 
-  const skillDisabled = player.silence || player.stanTimer > 0 || player.cooldown > 0;
+  const totalHp = Math.max(1, player.health + boss.health);
+  const playerPct = Math.max(0, Math.min(100, (player.health / totalHp) * 100));
+  const bossPct = Math.max(0, Math.min(100, (boss.health / totalHp) * 100));
+
+  const playerEffects: string[] = [];
+  if (player.poison) playerEffects.push('🦠');
+  if (player.bleeding) playerEffects.push('🩸');
+  if (player.stanTimer > 0) playerEffects.push('💤');
+  if (player.silence) playerEffects.push('🔇');
+  if (player.regeneration > 0) playerEffects.push('💕');
+  if (player.lifesteal > 0) playerEffects.push('🦇');
+
+  const bossEffects: string[] = [];
+  if (boss.poison) bossEffects.push('🦠');
+  if (boss.bleeding) bossEffects.push('🩸');
+  if (boss.stanTimer > 0) bossEffects.push('💤');
+  if (boss.resurrection) bossEffects.push('🧟');
+  if (boss.regeneration > 0) bossEffects.push('💕');
 
   return (
     <section className="screen battle-screen">
-      <div className="battle-heading">
-        <div>
-          <div className="eyebrow">СРАЖЕНИЕ · БОЙ {session.winRate + 1}</div>
-          <h2>Противник: {boss.name}</h2>
+      <div className="tug-hp">
+        <div className="tug-hp-bar">
+          <div className="tug-hp-player" style={{ width: `${playerPct}%` }} />
+          <div className="tug-hp-boss" style={{ width: `${bossPct}%` }} />
+        </div>
+        <div className="tug-hp-labels">
+          <span>{player.icon} {Math.max(0, Math.round(player.health))}</span>
+          <span>{boss.icon} {Math.max(0, Math.round(boss.health))}</span>
         </div>
       </div>
-      <div className="arena">
-        <FighterCard name={player.name} icon={player.icon} health={player.health}
-          maxHealth={player.maxHealth} damage={player.damage} crit={player.criticalChance}
-          cooldown={player.cooldown} isPlayer />
-        <div className="versus">VS</div>
-        <FighterCard name={boss.name} icon={boss.icon} health={boss.health}
-          maxHealth={boss.maxHealth} damage={boss.damage} crit={boss.criticalChance}
-          cooldown={0} isPlayer={false} />
+
+      <div className="battle-arena">
+        <div className="fighter hero-fighter">
+          <div className="fighter-icon">{player.icon}</div>
+          <div className="effects">{playerEffects.join(' ')}</div>
+          <div className="fighter-name">{player.name}</div>
+          <div className="fighter-stats">
+            <div>HP <b>{Math.max(0, Math.round(player.health))}</b></div>
+            <div>Урон <b>{player.damage}</b></div>
+            <div>Крит <b>{player.criticalChance}%</b></div>
+            <div>Уклонение <b>{player.missChance}%</b></div>
+            <div>Вампиризм <b>{player.lifesteal}%</b></div>
+            <div>Реген <b>{player.regeneration}</b></div>
+          </div>
+        </div>
+        <div className="vs">VS</div>
+        <div className="fighter boss-fighter">
+          <div className="fighter-icon">{boss.icon}</div>
+          <div className="effects">{bossEffects.join(' ')}</div>
+          <div className="fighter-name">{boss.name}</div>
+          <div className="fighter-stats">
+            <div>HP <b>{Math.max(0, Math.round(boss.health))}</b></div>
+            <div>Урон <b>{boss.damage}</b></div>
+            <div>Крит <b>{boss.criticalChance}%</b></div>
+            <div>Уклонение <b>{boss.missChance}%</b></div>
+            <div>Вампиризм <b>{boss.lifesteal}%</b></div>
+            <div>Реген <b>{boss.regeneration}</b></div>
+          </div>
+        </div>
       </div>
-      <div className="boss-note"><span className="note-dot" /> {boss.description}</div>
-      {session.location && (
-        <div className="boss-note"><span className="note-dot" /> {session.location.icon} {session.location.name}: {session.location.description}</div>
-      )}
-      <div className="actions">
-        <button className="primary-btn" onClick={doAttack}>⚔ Атаковать</button>
-        <button className="secondary-btn" onClick={doSkill} disabled={skillDisabled}>
-          ✦ {player.skillName} {player.cooldown > 0 ? `(${player.cooldown})` : ''}
+
+      <div className="battle-actions">
+        <button className="pixel-btn" onClick={() => act(() => session.playerAttack())}>Атака</button>
+        <button
+          className="pixel-btn"
+          disabled={player.silence || player.stanTimer > 0 || player.cooldown > 0}
+          onClick={() => act(() => session.playerSkill())}
+        >
+          {player.skillName} {player.cooldown > 0 ? `(${player.cooldown})` : ''}
         </button>
-        <button className="secondary-btn" onClick={doItem} disabled={player.item === 'Пусто'}>
-          🎒 {player.item === 'Пусто' ? 'Нет предмета' : player.item}
+        <button
+          className="pixel-btn"
+          disabled={player.item === 'Пусто'}
+          onClick={() => act(() => session.useItem())}
+        >
+          Итем {player.item === 'Пусто' ? '' : `(${player.item})`}
         </button>
       </div>
-      <div className="combat-log">
-        <div className="eyebrow">ХРОНИКА БОЯ</div>
-        {session.log.map((l: LogLine) => (
+
+      <div className="battle-log">
+        <div className="log-title">ЛОГИ БОЯ</div>
+        {session.log.slice(0, 12).map((l: LogLine) => (
           <div key={l.id} className={`log-line ${l.kind}`}>{l.text}</div>
         ))}
       </div>
+
+      <button className="pixel-btn exit-btn" onClick={onExit}>Выход</button>
     </section>
   );
 }
 
-// ---------- Магазины ----------
-function ShopScreen({ session, rerender, persist }: {
-  session: GameSession; rerender: () => void;
+// ---------- Экран 4: Поражение ----------
+function LostScreen({ onExit, onRestart }: { onExit: () => void; onRestart: () => void }) {
+  return (
+    <section className="screen center-screen">
+      <div className="big-icon">☠</div>
+      <h2 className="screen-title">Ты проиграл</h2>
+      <div className="screen-actions">
+        <button className="pixel-btn primary" onClick={onRestart}>Начать сначала</button>
+        <button className="pixel-btn" onClick={onExit}>В меню</button>
+      </div>
+    </section>
+  );
+}
+
+// ---------- Экран 5: Победа ----------
+function VictoryScreen({ session, rerender, persist, onExit }: {
+  session: GameSession;
+  rerender: () => void;
   persist: (s: GameSession) => Promise<void>;
+  onExit: () => void;
 }) {
-  const choose = (kind: 'items' | 'stats') => { session.chooseShop(kind); rerender(); persist(session); };
+  const choose = (kind: 'items' | 'stats') => {
+    session.chooseShop(kind);
+    rerender();
+    persist(session);
+  };
+  return (
+    <section className="screen center-screen">
+      <div className="big-icon">✦</div>
+      <h2 className="screen-title">Босс повержен</h2>
+      <p>Выбирай магазин</p>
+      <div className="shop-choices">
+        <button className="pixel-btn shop-btn" onClick={() => choose('items')}>Лавка Серого Стаса</button>
+        <button className="pixel-btn shop-btn" onClick={() => choose('stats')}>Братишкино логово</button>
+      </div>
+      <button className="pixel-btn exit-btn" onClick={onExit}>Выход</button>
+    </section>
+  );
+}
+
+// ---------- Экран 6: Магазин ----------
+function ShopScreen({ session, rerender, persist, onExit }: {
+  session: GameSession;
+  rerender: () => void;
+  persist: (s: GameSession) => Promise<void>;
+  onExit: () => void;
+}) {
   const pickBuff = (b: BuffDef) => { session.chooseBuff(b); rerender(); persist(session); };
   const pickItem = (i: ItemDef) => { session.chooseItem(i); rerender(); persist(session); };
-  const next = () => { session.nextFight(); rerender(); persist(session); };
-
   return (
-    <section className="screen result-screen">
-      <div className="result-icon">✦</div>
-      <div className="eyebrow">ПОБЕДА</div>
-      <h2>Босс повержен</h2>
-      <p>Выбери один из двух магазинов, как в оригинальной игре.</p>
-
-      {!session.shopChoice && (
-        <div className="shop-grid">
-          <button className="shop-card" onClick={() => choose('items')}>
-            <span>🧰</span><b>Лавка Серого Стаса</b><small>+50 урона · выбор 1 из 3 предметов</small>
+    <section className="screen center-screen">
+      <h2 className="screen-title">
+        {session.shopChoice === 'items' ? 'Лавка Серого Стаса' : 'Братишкино логово'}
+      </h2>
+      <p>Выбери один</p>
+      <div className="shop-items">
+        {session.shopChoice === 'items' && session.itemOffers.map(i => (
+          <button key={i.name} className="pixel-btn shop-item" onClick={() => pickItem(i)}>
+            <b>{i.name}</b><span>{i.description}</span>
           </button>
-          <button className="shop-card" onClick={() => choose('stats')}>
-            <span>⚒</span><b>Братишкино логово</b><small>+200 HP · выбор 1 из 3 баффов</small>
+        ))}
+        {session.shopChoice === 'stats' && session.buffOffers.map(b => (
+          <button key={b.name} className="pixel-btn shop-item" onClick={() => pickBuff(b)}>
+            <b>{b.name}</b><span>{b.description}</span>
           </button>
-        </div>
-      )}
-
-      {session.shopChoice === 'items' && (
-        <div className="upgrade-panel">
-          <h3>Лавка Серого Стаса</h3>
-          <p>Выбери один предмет:</p>
-          <div className="upgrade-actions">
-            {session.itemOffers.map(i => (
-              <button key={i.name} className="secondary-btn" onClick={() => pickItem(i)}>
-                {i.name} — {i.description}
-              </button>
-            ))}
-          </div>
-          <button className="secondary-btn" onClick={next}>Пропустить и идти к боссу →</button>
-        </div>
-      )}
-
-      {session.shopChoice === 'stats' && (
-        <div className="upgrade-panel">
-          <h3>Братишкино логово</h3>
-          <p>Выбери один бафф:</p>
-          <div className="upgrade-actions">
-            {session.buffOffers.map(b => (
-              <button key={b.name} className="secondary-btn" onClick={() => pickBuff(b)}>
-                {b.name} — {b.description}
-              </button>
-            ))}
-          </div>
-          <button className="secondary-btn" onClick={next}>Пропустить и идти к боссу →</button>
-        </div>
-      )}
+        ))}
+      </div>
+      <button className="pixel-btn exit-btn" onClick={onExit}>Выход</button>
     </section>
   );
 }
 
-// ---------- Результат ----------
-function ResultScreen({ session, onReset, onVictory }: {
-  session: GameSession; onReset: () => void;
-  onVictory: (s: GameSession) => Promise<void>;
+// ---------- Экран 7: Итог магазина ----------
+function ShopResultScreen({ session, rerender, persist, onExit }: {
+  session: GameSession;
+  rerender: () => void;
+  persist: (s: GameSession) => Promise<void>;
+  onExit: () => void;
 }) {
-  const won = session.phase === 'won';
-  useEffect(() => { onVictory(session); }, []);
+  const gain = session.lastShopGain;
+  const p = session.player;
+
   return (
-    <section className="screen result-screen">
-      <div className="result-icon">{won ? '🏆' : '☠'}</div>
-      <div className="eyebrow">{won ? 'ПРОХОЖДЕНИЕ ЗАВЕРШЕНО' : 'КОНЕЦ ИГРЫ'}</div>
-      <h2>{won ? 'Король Макар повержен!' : 'Герой пал в бою'}</h2>
-      <p>{won ? 'Ты прошёл девять побед и добрался до финала.' : 'Можно начать новое прохождение и попробовать другую тактику.'}</p>
-      <button className="primary-btn" onClick={onReset}>Новое прохождение →</button>
+    <section className="screen center-screen">
+      <div className="fighter-icon">{p.icon}</div>
+      <h2 className="screen-title">Получено</h2>
+      {gain && (
+        <div className="gain-box">
+          <b>{gain.name}</b>
+          <p>{gain.description}</p>
+          <ul className="stat-list">
+            <li>HP: <b>{Math.round(p.health)}</b></li>
+            <li>Урон: <b>{p.damage}</b></li>
+            <li>Шанс крита: <b>{p.criticalChance}%</b></li>
+            <li>Шанс уклонения: <b>{p.missChance}%</b></li>
+            <li>Вампиризм: <b>{p.lifesteal}%</b></li>
+            <li>Регенерация: <b>{p.regeneration}</b></li>
+          </ul>
+        </div>
+      )}
+      <div className="screen-actions">
+        <button
+          className="pixel-btn primary"
+          onClick={() => { session.nextFight(); rerender(); persist(session); }}
+        >
+          Продолжить
+        </button>
+        <button className="pixel-btn" onClick={onExit}>Выход</button>
+      </div>
+    </section>
+  );
+}
+
+// ---------- Экран финала: победа над Макаром ----------
+function WonScreen({ session, onExit }: { session: GameSession; onExit: () => void }) {
+  return (
+    <section className="screen center-screen">
+      <div className="big-icon">🏆</div>
+      <h2 className="screen-title">Король Макар повержен!</h2>
+      <p>Ты прошёл девять побед и добрался до финала.</p>
+      <div className="screen-actions">
+        <button className="pixel-btn primary" onClick={onExit}>В меню</button>
+      </div>
     </section>
   );
 }
@@ -340,58 +462,24 @@ function ResultScreen({ session, onReset, onVictory }: {
 function LeaderboardModal({ onClose }: { onClose: () => void }) {
   const [rows, setRows] = useState<LeaderboardEntry[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
-
   useEffect(() => {
     getLeaderboard().then(setRows).catch((e: any) => setErr(e?.message ?? String(e)));
   }, []);
-
   return (
-    <div style={{
-      position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)',
-      display: 'grid', placeItems: 'center', zIndex: 100, padding: 20,
-    }} onClick={onClose}>
-      <div className="upgrade-panel" style={{ maxWidth: 520, width: '100%', maxHeight: '80vh', overflow: 'auto' }}
-        onClick={e => e.stopPropagation()}>
-        <div className="eyebrow">ТАБЛИЦА ЛИДЕРОВ</div>
-        <h3 style={{ marginTop: 6 }}>Топ-50 игроков</h3>
-        {err && <p style={{ color: '#e5a0a0' }}>{err}</p>}
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal" onClick={e => e.stopPropagation()}>
+        <h3>Топ-50 игроков</h3>
+        {err && <p className="error">{err}</p>}
         {!rows && !err && <p>Загрузка…</p>}
         {rows && rows.length === 0 && <p>Пока никто не играл.</p>}
-        {rows && rows.length > 0 && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, margin: '14px 0' }}>
-            {rows.map((r, idx) => (
-              <div key={r.vk_id} style={{
-                display: 'flex', justifyContent: 'space-between',
-                padding: '8px 10px', border: '1px solid #30394b', borderRadius: 8,
-              }}>
-                <span>#{idx + 1} {r.first_name ?? 'Игрок'} {r.last_name ?? ''}</span>
-                <b>{r.wins} 🏆</b>
-              </div>
-            ))}
+        {rows && rows.map((r, idx) => (
+          <div key={r.vk_id} className="lb-row">
+            <span>#{idx + 1} {r.first_name ?? 'Игрок'} {r.last_name ?? ''}</span>
+            <b>{r.wins} 🏆</b>
           </div>
-        )}
-        <button className="secondary-btn" onClick={onClose}>Закрыть</button>
+        ))}
+        <button className="pixel-btn" onClick={onClose}>Закрыть</button>
       </div>
-    </div>
-  );
-}
-
-// ---------- Карточка бойца ----------
-function FighterCard({ name, icon, health, maxHealth, damage, crit, cooldown, isPlayer }: {
-  name: string; icon: string; health: number; maxHealth: number;
-  damage: number; crit: number; cooldown: number; isPlayer: boolean;
-}) {
-  const percent = Math.max(0, Math.min(100, maxHealth > 0 ? (health / maxHealth) * 100 : 0));
-  return (
-    <div className={`fighter-card ${isPlayer ? 'player-card' : 'boss-card'}`}>
-      <div className="fighter-icon">{icon}</div>
-      <div className="fighter-name">{name}</div>
-      <div className="hp-label"><span>Здоровье</span><b>{Math.max(0, health)}</b></div>
-      <div className="hp-track"><div className="hp-fill" style={{ width: `${percent}%` }} /></div>
-      <div className="fighter-stats">
-        <span>Урон <b>{damage}</b></span><span>Крит <b>{crit}%</b></span>
-      </div>
-      {isPlayer && cooldown > 0 && <small className="status">Перезарядка: {cooldown}</small>}
     </div>
   );
 }
