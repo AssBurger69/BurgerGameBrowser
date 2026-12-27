@@ -4,6 +4,16 @@ import { HEROES, HERO_SKILL_INFO, type HeroDef } from './game/heroes';
 import { GameSession, type BuffDef, type ItemDef } from './game/session';
 import { saveSessionToVK, loadSessionFromVK, clearSessionInVK } from './game/vkStorage';
 import { upsertLeaderboard, getLeaderboard, type LeaderboardEntry } from './game/leaderboard';
+import { playMenuMusic, stopMenuMusic, toggleMenuMusic } from './game/music';
+import {
+  playClick,
+  playAttack,
+  playNotNow,
+  playBratShop,
+  playStasShop,
+  playShopItem,
+  preloadSfx,
+} from './game/sfx';
 
 type VkUser = { vkId: number; firstName?: string; lastName?: string; photoUrl?: string };
 
@@ -25,10 +35,12 @@ export default function App() {
   const [saved, setSaved] = useState<GameSession | null>(null);
   const [vkUser, setVkUser] = useState<VkUser | null>(null);
   const [showLeaderboard, setShowLeaderboard] = useState(false);
+  const [soundOn, setSoundOn] = useState(false);
   const [, setTick] = useState(0);
   const rerender = () => setTick(t => t + 1);
 
   useEffect(() => {
+    preloadSfx();
     (async () => {
       const raw = await loadSessionFromVK();
       if (raw) {
@@ -40,6 +52,14 @@ export default function App() {
       getVkUser().then(setVkUser).catch(() => {});
     })();
   }, []);
+
+  useEffect(() => {
+    if (soundOn && !session) {
+      playMenuMusic();
+    } else {
+      stopMenuMusic();
+    }
+  }, [session, soundOn]);
 
   const persist = async (s: GameSession) => {
     try { await saveSessionToVK(s.toJSON()); } catch { /* ignore */ }
@@ -91,6 +111,11 @@ export default function App() {
           onContinue={continueGame}
           onNewGameStart={startNew}
           onLeaderboard={() => setShowLeaderboard(true)}
+          soundOn={soundOn}
+          onToggleSound={() => {
+            const newVal = toggleMenuMusic();
+            setSoundOn(newVal);
+          }}
         />
       )}
 
@@ -114,7 +139,11 @@ export default function App() {
         <ShopResultScreen session={session} rerender={rerender} persist={persist} onExit={backToMenu} />
       )}
       {session && session.phase === 'lost' && (
-        <LostScreen session={session} onExit={backToMenu} onRestart={backToMenu} />
+        <LostScreen
+          session={session}
+          onRestart={backToMenu}
+          onLeaderboard={() => setShowLeaderboard(true)}
+        />
       )}
       {session && session.phase === 'won' && (
         <WonScreen session={session} onExit={() => { onVictory(session); backToMenu(); }} />
@@ -126,24 +155,37 @@ export default function App() {
 }
 
 // ---------- Экран 0: Меню ----------
-function MenuScreen({ hasSave, onContinue, onNewGameStart, onLeaderboard }: {
+function MenuScreen({ hasSave, onContinue, onNewGameStart, onLeaderboard, soundOn, onToggleSound }: {
   hasSave: boolean;
   onContinue: () => void;
   onNewGameStart: (heroId: HeroDef['id']) => void;
   onLeaderboard: () => void;
+  soundOn: boolean;
+  onToggleSound: () => void;
 }) {
   const [showHeroes, setShowHeroes] = useState(false);
   return (
     <section className="screen menu-screen">
+      <button className="sound-toggle" onClick={onToggleSound} aria-label="Звук">
+        {soundOn ? '🔊' : '🔇'}
+      </button>
       <div className="logo-block">
         <div className="logo-title">BURGER<br />GAME</div>
         <div className="logo-sub">BURGER SOLUTIONS</div>
       </div>
       {!showHeroes && (
         <div className="menu-buttons">
-          {hasSave && <button className="pixel-btn primary" onClick={onContinue}>Продолжить</button>}
-          <button className="pixel-btn" onClick={() => setShowHeroes(true)}>Новая игра</button>
-          <button className="pixel-btn" onClick={onLeaderboard}>Рейтинг</button>
+          {hasSave && (
+            <button className="pixel-btn primary" onClick={() => { playClick(); onContinue(); }}>
+              Продолжить
+            </button>
+          )}
+          <button className="pixel-btn" onClick={() => { playClick(); setShowHeroes(true); }}>
+            Новая игра
+          </button>
+          <button className="pixel-btn" onClick={() => { playClick(); onLeaderboard(); }}>
+            Рейтинг
+          </button>
         </div>
       )}
       {showHeroes && (
@@ -171,7 +213,7 @@ function HeroSelect({ onStart, onBack }: {
           <div key={h.id} className={`hero-row ${picked?.id === h.id ? 'open' : ''}`}>
             <button
               className="pixel-btn hero-row-btn"
-              onClick={() => setPicked(picked?.id === h.id ? null : h)}
+              onClick={() => { playClick(); setPicked(picked?.id === h.id ? null : h); }}
             >
               <span className="hero-icon">{h.icon}</span> {h.name}
             </button>
@@ -187,13 +229,15 @@ function HeroSelect({ onStart, onBack }: {
                   <li>Регенерация: <b>{h.regeneration}</b></li>
                 </ul>
                 <div className="skill-info">{HERO_SKILL_INFO[h.id]}</div>
-                <button className="pixel-btn primary" onClick={() => onStart(h.id)}>Продолжить</button>
+                <button className="pixel-btn primary" onClick={() => { playClick(); onStart(h.id); }}>
+                  Продолжить
+                </button>
               </div>
             )}
           </div>
         ))}
       </div>
-      <button className="pixel-btn" onClick={onBack}>Назад</button>
+      <button className="pixel-btn" onClick={() => { playClick(); onBack(); }}>Назад</button>
     </section>
   );
 }
@@ -220,8 +264,8 @@ function IntroScreen({ session, onContinue, onExit }: {
         )}
       </div>
       <div className="screen-actions">
-        <button className="pixel-btn primary" onClick={onContinue}>Продолжить</button>
-        <button className="pixel-btn" onClick={onExit}>Выход</button>
+        <button className="pixel-btn primary" onClick={() => { playClick(); onContinue(); }}>Продолжить</button>
+        <button className="pixel-btn" onClick={() => { playClick(); onExit(); }}>Выход</button>
       </div>
     </section>
   );
@@ -306,18 +350,22 @@ function BattleScreen({ session, rerender, persist, onExit }: {
       </div>
 
       <div className="battle-actions">
-        <button className="pixel-btn" onClick={() => act(() => session.playerAttack())}>Атака</button>
+        <button className="pixel-btn" onClick={() => { playAttack(); act(() => session.playerAttack()); }}>Атака</button>
         <button
           className="pixel-btn"
-          disabled={player.silence || player.stanTimer > 0 || player.cooldown > 0}
-          onClick={() => act(() => session.playerSkill())}
+          onClick={() => {
+            if (player.silence || player.stanTimer > 0 || player.cooldown > 0) { playNotNow(); return; }
+            act(() => session.playerSkill());
+          }}
         >
           {player.skillName} {player.cooldown > 0 ? `(${player.cooldown})` : ''}
         </button>
         <button
           className="pixel-btn"
-          disabled={player.item === 'Пусто'}
-          onClick={() => act(() => session.useItem())}
+          onClick={() => {
+            if (player.item === 'Пусто') { playNotNow(); return; }
+            act(() => session.useItem());
+          }}
         >
           {player.item === 'Пусто' ? 'Нет предмета' : player.item}
         </button>
@@ -330,24 +378,24 @@ function BattleScreen({ session, rerender, persist, onExit }: {
         ))}
       </div>
 
-      <button className="pixel-btn exit-btn" onClick={onExit}>Выход</button>
+      <button className="pixel-btn exit-btn" onClick={() => { playClick(); onExit(); }}>Выход</button>
     </section>
   );
 }
 
 // ---------- Экран 4: Поражение ----------
-function LostScreen({ session, onExit, onRestart }: {
+function LostScreen({ session, onRestart, onLeaderboard }: {
   session: GameSession;
-  onExit: () => void;
   onRestart: () => void;
+  onLeaderboard: () => void;
 }) {
   return (
     <section className="screen center-screen">
       <div className="big-icon">☠</div>
       <h2 className="screen-title">Ты проиграл</h2>
       <div className="screen-actions">
-        <button className="pixel-btn primary" onClick={onRestart}>Начать сначала</button>
-        <button className="pixel-btn" onClick={onExit}>В меню</button>
+        <button className="pixel-btn primary" onClick={() => { playClick(); onRestart(); }}>Начать сначала</button>
+        <button className="pixel-btn" onClick={() => { playClick(); onLeaderboard(); }}>Рейтинг</button>
       </div>
       <div className="battle-log" style={{ width: '100%', maxWidth: 520 }}>
         <div className="log-title">ЛОГИ БОЯ</div>
@@ -377,10 +425,10 @@ function VictoryScreen({ session, rerender, persist, onExit }: {
       <h2 className="screen-title">Босс повержен</h2>
       <p>Выбирай магазин</p>
       <div className="shop-choices">
-        <button className="pixel-btn shop-btn" onClick={() => choose('items')}>Лавка Серого Стаса</button>
-        <button className="pixel-btn shop-btn" onClick={() => choose('stats')}>Братишкино логово</button>
+        <button className="pixel-btn shop-btn" onClick={() => { playStasShop(); choose('items'); }}>Лавка Серого Стаса</button>
+        <button className="pixel-btn shop-btn" onClick={() => { playBratShop(); choose('stats'); }}>Братишкино логово</button>
       </div>
-      <button className="pixel-btn exit-btn" onClick={onExit}>Выход</button>
+      <button className="pixel-btn exit-btn" onClick={() => { playClick(); onExit(); }}>Выход</button>
     </section>
   );
 }
@@ -402,17 +450,17 @@ function ShopScreen({ session, rerender, persist, onExit }: {
       <p>Выбери один</p>
       <div className="shop-items">
         {session.shopChoice === 'items' && session.itemOffers.map(i => (
-          <button key={i.name} className="pixel-btn shop-item" onClick={() => pickItem(i)}>
+          <button key={i.name} className="pixel-btn shop-item" onClick={() => { playShopItem(); pickItem(i); }}>
             <b>{i.name}</b><span>{i.description}</span>
           </button>
         ))}
         {session.shopChoice === 'stats' && session.buffOffers.map(b => (
-          <button key={b.name} className="pixel-btn shop-item" onClick={() => pickBuff(b)}>
+          <button key={b.name} className="pixel-btn shop-item" onClick={() => { playShopItem(); pickBuff(b); }}>
             <b>{b.name}</b><span>{b.description}</span>
           </button>
         ))}
       </div>
-      <button className="pixel-btn exit-btn" onClick={onExit}>Выход</button>
+      <button className="pixel-btn exit-btn" onClick={() => { playClick(); onExit(); }}>Выход</button>
     </section>
   );
 }
@@ -449,11 +497,11 @@ function ShopResultScreen({ session, rerender, persist, onExit }: {
       <div className="screen-actions">
         <button
           className="pixel-btn primary"
-          onClick={() => { session.nextFight(); rerender(); persist(session); }}
+          onClick={() => { playClick(); session.nextFight(); rerender(); persist(session); }}
         >
           Продолжить
         </button>
-        <button className="pixel-btn" onClick={onExit}>Выход</button>
+        <button className="pixel-btn" onClick={() => { playClick(); onExit(); }}>Выход</button>
       </div>
     </section>
   );
@@ -467,7 +515,7 @@ function WonScreen({ session, onExit }: { session: GameSession; onExit: () => vo
       <h2 className="screen-title">Король Макар повержен!</h2>
       <p>Ты прошёл девять побед и добрался до финала.</p>
       <div className="screen-actions">
-        <button className="pixel-btn primary" onClick={onExit}>В меню</button>
+        <button className="pixel-btn primary" onClick={() => { playClick(); onExit(); }}>В меню</button>
       </div>
     </section>
   );
@@ -481,7 +529,7 @@ function LeaderboardModal({ onClose }: { onClose: () => void }) {
     getLeaderboard().then(setRows).catch((e: any) => setErr(e?.message ?? String(e)));
   }, []);
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div className="modal-backdrop" onClick={() => { playClick(); onClose(); }}>
       <div className="modal" onClick={e => e.stopPropagation()}>
         <h3>Топ-50 игроков</h3>
         {err && <p className="error">{err}</p>}
@@ -493,7 +541,7 @@ function LeaderboardModal({ onClose }: { onClose: () => void }) {
             <b>{r.wins} 🏆</b>
           </div>
         ))}
-        <button className="pixel-btn" onClick={onClose}>Закрыть</button>
+        <button className="pixel-btn" onClick={() => { playClick(); onClose(); }}>Закрыть</button>
       </div>
     </div>
   );
