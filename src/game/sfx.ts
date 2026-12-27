@@ -1,66 +1,85 @@
-const CLICK_SRC = '/BurgerGameBrowser/audio/standart_button.mp3';
-const ATTACK_SRC = '/BurgerGameBrowser/audio/attack_button.mp3';
-const NOT_NOW_SRC = '/BurgerGameBrowser/audio/not_now_button.mp3';
-const BRAT_SHOP_SRC = '/BurgerGameBrowser/audio/brat_shop_button.mp3';
-const STAS_SHOP_SRC = '/BurgerGameBrowser/audio/stas_shop_button.mp3';
-const SHOP_ITEM_SRC = '/BurgerGameBrowser/audio/shop_item_button.mp3';
+const SOURCES = {
+  click: '/BurgerGameBrowser/audio/standart_button.mp3',
+  attack: '/BurgerGameBrowser/audio/attack_button.mp3',
+  notNow: '/BurgerGameBrowser/audio/not_now_button.mp3',
+  bratShop: '/BurgerGameBrowser/audio/brat_shop_button.mp3',
+  stasShop: '/BurgerGameBrowser/audio/stas_shop_button.mp3',
+  shopItem: '/BurgerGameBrowser/audio/shop_item_button.mp3',
+} as const;
 
-function makeAudio(src: string, volume = 0.6): HTMLAudioElement {
-  const a = new Audio(src);
-  a.preload = 'auto';
-  a.volume = volume;
-  a.load();
-  return a;
-}
+type SfxName = keyof typeof SOURCES;
 
-let clickAudio: HTMLAudioElement | null = null;
-let attackAudio: HTMLAudioElement | null = null;
-let notNowAudio: HTMLAudioElement | null = null;
-let bratShopAudio: HTMLAudioElement | null = null;
-let stasShopAudio: HTMLAudioElement | null = null;
-let shopItemAudio: HTMLAudioElement | null = null;
+let ctx: AudioContext | null = null;
+const buffers: Partial<Record<SfxName, AudioBuffer>> = {};
+const pending: Partial<Record<SfxName, Promise<AudioBuffer | null>>> = {};
 
-export function preloadSfx(): void {
-  if (!clickAudio) clickAudio = makeAudio(CLICK_SRC);
-  if (!attackAudio) attackAudio = makeAudio(ATTACK_SRC);
-  if (!notNowAudio) notNowAudio = makeAudio(NOT_NOW_SRC);
-  if (!bratShopAudio) bratShopAudio = makeAudio(BRAT_SHOP_SRC);
-  if (!stasShopAudio) stasShopAudio = makeAudio(STAS_SHOP_SRC);
-  if (!shopItemAudio) shopItemAudio = makeAudio(SHOP_ITEM_SRC);
-}
-
-function play(audio: HTMLAudioElement | null, src: string): void {
+function getCtx(): AudioContext | null {
   try {
-    if (!audio) { preloadSfx(); }
-    const a = audio ?? makeAudio(src);
-    a.currentTime = 0;
-    const p = a.play();
-    if (p) p.catch(err => console.warn('sfx blocked:', err));
-  } catch (e) {
-    console.warn('sfx error:', e);
+    if (!ctx) {
+      const AC = window.AudioContext || (window as any).webkitAudioContext;
+      ctx = new AC();
+    }
+    return ctx;
+  } catch {
+    return null;
   }
 }
 
-export function playClick(): void { play(clickAudio, CLICK_SRC); }
-export function playAttack(): void { play(attackAudio, ATTACK_SRC); }
-export function playNotNow(): void { play(notNowAudio, NOT_NOW_SRC); }
-export function playBratShop(): void { play(bratShopAudio, BRAT_SHOP_SRC); }
-export function playStasShop(): void { play(stasShopAudio, STAS_SHOP_SRC); }
-export function playShopItem(): void { play(shopItemAudio, SHOP_ITEM_SRC); }
+async function loadBuffer(name: SfxName): Promise<AudioBuffer | null> {
+  if (buffers[name]) return buffers[name]!;
+  if (pending[name]) return pending[name]!;
+  const c = getCtx();
+  if (!c) return null;
+  const p = fetch(SOURCES[name])
+    .then(r => r.arrayBuffer())
+    .then(ab => c.decodeAudioData(ab))
+    .then(buf => { buffers[name] = buf; return buf; })
+    .catch(() => null);
+  pending[name] = p;
+  const res = await p;
+  delete pending[name];
+  return res;
+}
 
-let unlocked = false;
+export function preloadSfx(): void {
+  (Object.keys(SOURCES) as SfxName[]).forEach(name => { loadBuffer(name); });
+}
 
 export function unlockSfx(): void {
-  if (unlocked) return;
-  unlocked = true;
+  const c = getCtx();
+  if (c && c.state === 'suspended') c.resume().catch(() => {});
   preloadSfx();
-  [clickAudio, attackAudio, notNowAudio, bratShopAudio, stasShopAudio, shopItemAudio].forEach(a => {
-    if (!a) return;
-    try {
-      a.volume = 0;
-      a.play()
-        .then(() => { a.pause(); a.currentTime = 0; a.volume = 0.6; })
-        .catch(() => { a.volume = 0.6; });
-    } catch { /* ignore */ }
+}
+
+function playBuffer(name: SfxName): void {
+  const c = getCtx();
+  if (!c) return;
+  if (c.state === 'suspended') c.resume().catch(() => {});
+  const buf = buffers[name];
+  if (buf) {
+    const src = c.createBufferSource();
+    src.buffer = buf;
+    const gain = c.createGain();
+    gain.gain.value = 0.6;
+    src.connect(gain).connect(c.destination);
+    src.start();
+    return;
+  }
+  // Если буфер ещё не загружен — пробуем загрузить и сыграть после
+  loadBuffer(name).then(b => {
+    if (!b) return;
+    const src = c.createBufferSource();
+    src.buffer = b;
+    const gain = c.createGain();
+    gain.gain.value = 0.6;
+    src.connect(gain).connect(c.destination);
+    src.start();
   });
 }
+
+export function playClick(): void { playBuffer('click'); }
+export function playAttack(): void { playBuffer('attack'); }
+export function playNotNow(): void { playBuffer('notNow'); }
+export function playBratShop(): void { playBuffer('bratShop'); }
+export function playStasShop(): void { playBuffer('stasShop'); }
+export function playShopItem(): void { playBuffer('shopItem'); }
