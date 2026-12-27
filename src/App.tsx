@@ -13,6 +13,7 @@ import {
   playStasShop,
   playShopItem,
   preloadSfx,
+  unlockSfx,
 } from './game/sfx';
 
 type VkUser = { vkId: number; firstName?: string; lastName?: string; photoUrl?: string };
@@ -51,6 +52,23 @@ export default function App() {
       }
       getVkUser().then(setVkUser).catch(() => {});
     })();
+  }, []);
+
+  useEffect(() => {
+    const unlock = () => {
+      unlockSfx();
+      window.removeEventListener('click', unlock);
+      window.removeEventListener('touchstart', unlock);
+      window.removeEventListener('keydown', unlock);
+    };
+    window.addEventListener('click', unlock);
+    window.addEventListener('touchstart', unlock);
+    window.addEventListener('keydown', unlock);
+    return () => {
+      window.removeEventListener('click', unlock);
+      window.removeEventListener('touchstart', unlock);
+      window.removeEventListener('keydown', unlock);
+    };
   }, []);
 
   useEffect(() => {
@@ -171,7 +189,7 @@ function MenuScreen({ hasSave, onContinue, onNewGameStart, onLeaderboard, soundO
       </button>
       <div className="logo-block">
         <div className="logo-title">BURGER<br />GAME</div>
-        <div className="logo-sub">BURGER SOLUTIONS</div>
+        <div className="logo-sub">BURGER SOLUTIONS<sup className="tm">TM</sup></div>
       </div>
       {!showHeroes && (
         <div className="menu-buttons">

@@ -9,6 +9,7 @@ function makeAudio(src: string, volume = 0.6): HTMLAudioElement {
   const a = new Audio(src);
   a.preload = 'auto';
   a.volume = volume;
+  a.load();
   return a;
 }
 
@@ -46,3 +47,20 @@ export function playNotNow(): void { play(notNowAudio, NOT_NOW_SRC); }
 export function playBratShop(): void { play(bratShopAudio, BRAT_SHOP_SRC); }
 export function playStasShop(): void { play(stasShopAudio, STAS_SHOP_SRC); }
 export function playShopItem(): void { play(shopItemAudio, SHOP_ITEM_SRC); }
+
+let unlocked = false;
+
+export function unlockSfx(): void {
+  if (unlocked) return;
+  unlocked = true;
+  preloadSfx();
+  [clickAudio, attackAudio, notNowAudio, bratShopAudio, stasShopAudio, shopItemAudio].forEach(a => {
+    if (!a) return;
+    try {
+      a.volume = 0;
+      a.play()
+        .then(() => { a.pause(); a.currentTime = 0; a.volume = 0.6; })
+        .catch(() => { a.volume = 0.6; });
+    } catch { /* ignore */ }
+  });
+}
