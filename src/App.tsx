@@ -114,7 +114,7 @@ export default function App() {
         <ShopResultScreen session={session} rerender={rerender} persist={persist} onExit={backToMenu} />
       )}
       {session && session.phase === 'lost' && (
-        <LostScreen onExit={backToMenu} onRestart={backToMenu} />
+        <LostScreen session={session} onExit={backToMenu} onRestart={backToMenu} />
       )}
       {session && session.phase === 'won' && (
         <WonScreen session={session} onExit={() => { onVictory(session); backToMenu(); }} />
@@ -332,7 +332,11 @@ function BattleScreen({ session, rerender, persist, onExit }: {
 }
 
 // ---------- Экран 4: Поражение ----------
-function LostScreen({ onExit, onRestart }: { onExit: () => void; onRestart: () => void }) {
+function LostScreen({ session, onExit, onRestart }: {
+  session: GameSession;
+  onExit: () => void;
+  onRestart: () => void;
+}) {
   return (
     <section className="screen center-screen">
       <div className="big-icon">☠</div>
@@ -340,6 +344,12 @@ function LostScreen({ onExit, onRestart }: { onExit: () => void; onRestart: () =
       <div className="screen-actions">
         <button className="pixel-btn primary" onClick={onRestart}>Начать сначала</button>
         <button className="pixel-btn" onClick={onExit}>В меню</button>
+      </div>
+      <div className="battle-log" style={{ width: '100%', maxWidth: 520 }}>
+        <div className="log-title">ЛОГИ БОЯ</div>
+        {session.log.slice(0, 12).map((l: LogLine) => (
+          <div key={l.id} className={`log-line ${l.kind}`}>{l.text}</div>
+        ))}
       </div>
     </section>
   );

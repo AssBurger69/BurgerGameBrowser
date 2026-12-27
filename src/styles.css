@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&family=Press+Start+2P&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
 
 :root {
   --bg: #12141c;
@@ -12,8 +12,8 @@
   --bad: #e05a5a;
   --hp-player: #4caf50;
   --hp-boss: #e05a5a;
-  font-family: 'Silkscreen', monospace;
-  font-size: 14px;
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-size: 16px;
   line-height: 1.5;
   color: var(--text);
   background: var(--bg);
@@ -53,9 +53,8 @@ body {
 .big-icon { font-size: 56px; }
 
 .pixel-btn {
-  font-family: 'VT323', monospace;
-  font-size: 20px;
-  font-weight: 400;
+  font-family: inherit;
+  font-size: 16px;
   color: var(--text);
   background: var(--panel);
   border: 2px solid var(--border);
@@ -89,7 +88,7 @@ body {
   text-shadow: 4px 4px 0 #000;
 }
 .logo-sub {
-  font-size: 16px;
+  font-size: 14px;
   color: var(--muted);
   margin-top: 8px;
   letter-spacing: 2px;
@@ -102,7 +101,7 @@ body {
 }
 .dev-logo {
   margin-top: 40px;
-  font-size: 14px;
+  font-size: 12px;
   color: var(--muted);
   border: 2px dashed var(--border);
   padding: 8px 14px;
@@ -116,7 +115,7 @@ body {
   display: flex;
   align-items: center;
   gap: 10px;
-  font-size: 22px;
+  font-size: 18px;
 }
 .hero-details {
   border: 2px solid var(--border);
@@ -128,7 +127,7 @@ body {
   gap: 8px;
 }
 .hero-icon { font-size: 22px; }
-.hero-desc { color: var(--muted); font-size: 17px; }
+.hero-desc { color: var(--muted); font-size: 14px; }
 .stat-list {
   list-style: none;
   margin: 0;
@@ -136,9 +135,9 @@ body {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
   gap: 4px 16px;
-  font-size: 17px;
+  font-size: 14px;
 }
-.skill-info { color: var(--accent); font-size: 16px; }
+.skill-info { color: var(--accent); font-size: 13px; }
 
 /* Вступление */
 .intro-screen {
@@ -153,23 +152,23 @@ body {
   box-shadow: 6px 6px 0 #000;
   max-width: 480px;
 }
-.intro-hello { color: var(--muted); margin-bottom: 8px; font-size: 18px; }
+.intro-hello { color: var(--muted); margin-bottom: 8px; }
 .intro-location {
   font-family: 'Press Start 2P', monospace;
   font-size: 16px;
   color: var(--accent);
   margin-bottom: 12px;
 }
-.intro-desc { font-size: 17px; }
+.intro-desc { font-size: 14px; }
 .intro-effects {
   margin-top: 12px;
   text-align: left;
   border-top: 2px solid var(--border);
   padding-top: 10px;
 }
-.intro-effects-title { color: var(--accent); font-size: 17px; margin-bottom: 4px; }
+.intro-effects-title { color: var(--accent); font-size: 14px; margin-bottom: 4px; }
 .intro-effects ul { margin: 0; padding-left: 18px; }
-.intro-effects li { font-size: 16px; color: var(--text); }
+.intro-effects li { font-size: 13px; color: var(--text); }
 .screen-actions {
   display: flex;
   gap: 12px;
@@ -178,7 +177,17 @@ body {
 }
 
 /* Бой */
-.tug-hp { width: 100%; }
+.battle-screen { padding-top: 0; }
+
+.tug-hp {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  width: 100%;
+  background: var(--bg);
+  padding: 10px 0 8px;
+  border-bottom: 2px solid var(--border);
+}
 .tug-hp-bar {
   display: flex;
   height: 18px;
@@ -198,32 +207,33 @@ body {
 .tug-hp-labels {
   display: flex;
   justify-content: space-between;
-  font-size: 16px;
+  font-size: 14px;
   margin-top: 4px;
 }
 
 .battle-arena {
   display: grid;
-  grid-template-columns: 1fr 60px 1fr;
+  grid-template-columns: 1fr 40px 1fr;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 .fighter {
   border: 2px solid var(--border);
   background: var(--panel);
-  padding: 14px;
+  padding: 12px;
   text-align: center;
   box-shadow: 4px 4px 0 #000;
+  min-width: 0;
 }
 .boss-fighter { border-color: #6a3b3b; }
-.fighter-icon { font-size: 42px; }
-.effects { min-height: 20px; font-size: 16px; margin: 4px 0; }
-.fighter-name { font-weight: 700; font-size: 18px; }
+.fighter-icon { font-size: 38px; }
+.effects { min-height: 20px; font-size: 14px; margin: 4px 0; }
+.fighter-name { font-weight: 700; font-size: 16px; word-break: break-word; }
 .fighter-stats {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
-  gap: 4px 12px;
-  font-size: 16px;
+  gap: 4px 8px;
+  font-size: 13px;
   color: var(--muted);
   margin-top: 8px;
   text-align: left;
@@ -232,7 +242,7 @@ body {
 .vs {
   text-align: center;
   font-family: 'Press Start 2P', monospace;
-  font-size: 12px;
+  font-size: 10px;
   color: var(--muted);
 }
 
@@ -258,7 +268,7 @@ body {
   margin-bottom: 8px;
 }
 .log-line {
-  font-size: 16px;
+  font-size: 14px;
   padding: 4px 0;
   border-bottom: 1px solid #2a3142;
 }
@@ -291,8 +301,8 @@ body {
   padding: 12px 14px;
   text-align: left;
 }
-.shop-item b { font-size: 18px; }
-.shop-item span { font-size: 16px; color: var(--muted); }
+.shop-item b { font-size: 16px; }
+.shop-item span { font-size: 14px; color: var(--muted); }
 
 .gain-box {
   border: 2px solid var(--border);
@@ -301,9 +311,9 @@ body {
   box-shadow: 4px 4px 0 #000;
   max-width: 420px;
 }
-.gain-box b { font-size: 19px; }
-.gain-box p { margin: 6px 0; font-size: 16px; color: var(--muted); }
-.gain-stats { color: var(--accent); font-size: 17px; }
+.gain-box b { font-size: 17px; }
+.gain-box p { margin: 6px 0; font-size: 14px; color: var(--muted); }
+.gain-stats { color: var(--accent); font-size: 15px; }
 
 /* Модалка рейтинга */
 .modal-backdrop {
@@ -339,19 +349,22 @@ body {
   justify-content: space-between;
   padding: 8px 10px;
   border: 1px solid var(--border);
-  font-size: 17px;
+  font-size: 15px;
 }
-.error { color: var(--bad); font-size: 16px; }
+.error { color: var(--bad); font-size: 14px; }
 
 @media (max-width: 560px) {
   .shell { padding: 12px 10px 30px; }
   .logo-title { font-size: 22px; }
-  .battle-arena { grid-template-columns: 1fr; }
-  .vs { padding: 4px 0; }
+  .battle-arena { grid-template-columns: 1fr 24px 1fr; gap: 6px; }
+  .fighter { padding: 8px; }
+  .fighter-icon { font-size: 28px; }
+  .fighter-name { font-size: 13px; }
+  .fighter-stats { font-size: 11px; grid-template-columns: 1fr; }
+  .vs { font-size: 8px; }
   .battle-actions { flex-direction: column; }
   .battle-actions .pixel-btn { width: 100%; }
   .shop-choices { flex-direction: column; }
   .shop-btn { width: 100%; }
   .stat-list { grid-template-columns: 1fr; }
-  .fighter-stats { grid-template-columns: 1fr; }
 }
