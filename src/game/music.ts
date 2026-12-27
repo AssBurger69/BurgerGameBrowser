@@ -1,34 +1,31 @@
-let audio: HTMLAudioElement | null = null;
-let enabled = false;
-const SRC = '/BurgerGameBrowser/audio/main_menu.mp3';
+let current: HTMLAudioElement | null = null;
+let currentSrc = '';
+let MUSIC_VOLUME = 0.2;
 
-export function isMusicEnabled(): boolean {
-  return enabled;
+export function playMusic(src: string, loop = true): void {
+  if (currentSrc === src && current) return;
+  stopMusic();
+  current = new Audio(src);
+  current.loop = loop;
+  current.volume = MUSIC_VOLUME;
+  currentSrc = src;
+  current.play().catch(() => { /* автоплей может быть заблокирован */ });
 }
 
-export function playMenuMusic(): void {
-  if (!enabled) return;
-  if (!audio) {
-    audio = new Audio(SRC);
-    audio.loop = true;
-    audio.volume = 0.5;
-  }
-  audio.play().catch(() => { /* автоплей может быть заблокирован */ });
-}
-
-export function stopMenuMusic(): void {
-  if (audio) {
-    audio.pause();
-    audio.currentTime = 0;
+export function stopMusic(): void {
+  if (current) {
+    current.pause();
+    current.currentTime = 0;
+    current = null;
+    currentSrc = '';
   }
 }
 
-export function toggleMenuMusic(): boolean {
-  enabled = !enabled;
-  if (enabled) {
-    playMenuMusic();
-  } else {
-    stopMenuMusic();
-  }
-  return enabled;
+export function setMusicVolume(v: number): void {
+  MUSIC_VOLUME = Math.max(0, Math.min(1, v));
+  if (current) current.volume = MUSIC_VOLUME;
+}
+
+export function getMusicVolume(): number {
+  return MUSIC_VOLUME;
 }

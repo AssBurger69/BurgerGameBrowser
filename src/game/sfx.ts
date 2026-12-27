@@ -1,3 +1,5 @@
+import type { HeroId } from './types';
+
 const SOURCES = {
   click: '/BurgerGameBrowser/audio/standart_button.mp3',
   attack: '/BurgerGameBrowser/audio/attack_button.mp3',
@@ -5,6 +7,11 @@ const SOURCES = {
   bratShop: '/BurgerGameBrowser/audio/brat_shop_button.mp3',
   stasShop: '/BurgerGameBrowser/audio/stas_shop_button.mp3',
   shopItem: '/BurgerGameBrowser/audio/shop_item_button.mp3',
+  mityaSkill: '/BurgerGameBrowser/audio/mitya_skill.mp3',
+  sanyaSkill: '/BurgerGameBrowser/audio/sanya_skill.mp3',
+  toshikSkill: '/BurgerGameBrowser/audio/toshik_skill.mp3',
+  kolyaSkill: '/BurgerGameBrowser/audio/kolya_skill.mp3',
+  temichSkill: '/BurgerGameBrowser/audio/temich_skill.mp3',
 } as const;
 
 type SfxName = keyof typeof SOURCES;
@@ -65,7 +72,6 @@ function playBuffer(name: SfxName): void {
     src.start();
     return;
   }
-  // Если буфер ещё не загружен — пробуем загрузить и сыграть после
   loadBuffer(name).then(b => {
     if (!b) return;
     const src = c.createBufferSource();
@@ -83,3 +89,13 @@ export function playNotNow(): void { playBuffer('notNow'); }
 export function playBratShop(): void { playBuffer('bratShop'); }
 export function playStasShop(): void { playBuffer('stasShop'); }
 export function playShopItem(): void { playBuffer('shopItem'); }
+
+export function playSkill(heroId: HeroId): void {
+  switch (heroId) {
+    case 'mitya': playBuffer('mityaSkill'); break;
+    case 'sanya': playBuffer('sanyaSkill'); break;
+    case 'toshik': playBuffer('toshikSkill'); break;
+    case 'kolya': playBuffer('kolyaSkill'); break;
+    case 'temich': playBuffer('temichSkill'); break;
+  }
+}

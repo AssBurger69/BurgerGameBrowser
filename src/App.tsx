@@ -4,7 +4,7 @@ import { HEROES, HERO_SKILL_INFO, type HeroDef } from './game/heroes';
 import { GameSession, type BuffDef, type ItemDef } from './game/session';
 import { saveSessionToVK, loadSessionFromVK, clearSessionInVK } from './game/vkStorage';
 import { upsertLeaderboard, getLeaderboard, type LeaderboardEntry } from './game/leaderboard';
-import { playMenuMusic, stopMenuMusic, toggleMenuMusic } from './game/music';
+import { playMusic, stopMusic } from './game/music';
 import {
   playClick,
   playAttack,
@@ -12,6 +12,7 @@ import {
   playBratShop,
   playStasShop,
   playShopItem,
+  playSkill,
   preloadSfx,
   unlockSfx,
 } from './game/sfx';
@@ -73,9 +74,9 @@ export default function App() {
 
   useEffect(() => {
     if (soundOn && !session) {
-      playMenuMusic();
+      playMusic('/BurgerGameBrowser/audio/main_menu.mp3');
     } else {
-      stopMenuMusic();
+      stopMusic();
     }
   }, [session, soundOn]);
 
@@ -131,8 +132,7 @@ export default function App() {
           onLeaderboard={() => setShowLeaderboard(true)}
           soundOn={soundOn}
           onToggleSound={() => {
-            const newVal = toggleMenuMusic();
-            setSoundOn(newVal);
+            setSoundOn(v => !v);
           }}
         />
       )}
@@ -373,6 +373,7 @@ function BattleScreen({ session, rerender, persist, onExit }: {
           className="pixel-btn"
           onClick={() => {
             if (player.silence || player.stanTimer > 0 || player.cooldown > 0) { playNotNow(); return; }
+            playSkill(player.heroId);
             act(() => session.playerSkill());
           }}
         >
