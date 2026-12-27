@@ -7,16 +7,15 @@ import {
 } from './constants';
 import {
   healthDown, healthUp, healthUpProcent, damageUp, damageDown, damageUpProcent,
-  criticalChanceUp, lifestealUp as _lifestealUp, chance, randInt,
+  criticalChanceUp, chance, randInt,
 } from './effects';
 import { BOSS_NAMES, BOSS_STRINGS } from './bosses';
 
 export interface FightState {
   player: Player;
   boss: Boss;
-  poisonDamage: number;        // Pers.poison_damage — растёт на +10 за ход
-  winRate: number;             // Pers.win_rate
-  // временные значения на текущий ход (для логов)
+  poisonDamage: number;
+  winRate: number;
   playerAttackDamage: number;
   bossAttackDamage: number;
   lifestealHeal: number;
@@ -39,13 +38,11 @@ const push = (lines: LogLine[], text: string, kind: LogLine['kind'] = 'system') 
   lines.push({ id: Math.random(), text, kind });
 };
 
-// ---------- Атака (FightCycle.attack) ----------
 export function attack(fs: FightState, lines: LogLine[]): void {
   const { player, boss } = fs;
 
   player.cooldown -= 1;
 
-  // Проверка уворота босса
   if (chance(boss.missChance)) {
     if (boss.name === BOSS_NAMES.BlackStas) {
       healthDown(player, player.damage);
@@ -58,7 +55,6 @@ export function attack(fs: FightState, lines: LogLine[]): void {
         : 'Босс пропустил твой урон';
     push(lines, `${missIntro} (Уворотка ${boss.missChance}%)`, 'bad');
   } else {
-    // Игрок
     if (player.stanTimer > 0) {
       player.stanTimer -= 1;
       push(lines, `${player.name} в полном отрубе (оглушение)`, 'bad');
@@ -67,7 +63,6 @@ export function attack(fs: FightState, lines: LogLine[]): void {
       lifesteal(fs, lines);
       bossReturnal(fs, lines);
     }
-    // Босс
     if (boss.stanTimer > 0) {
       boss.stanTimer -= 1;
       push(lines, `${boss.name} в полном отрубе (оглушение)`, 'good');
@@ -100,7 +95,6 @@ function playerAttack(fs: FightState, lines: LogLine[]): void {
 
 function bossAttack(fs: FightState, lines: LogLine[]): void {
   const { player, boss } = fs;
-  // Особое условие: Митя vs Инквизиция — босс лечит вместо урона
   if (player.heroId === 'mitya' && boss.name === BOSS_NAMES.Inkvisizia) {
     healthUp(player, boss.damage);
     push(lines, `Каждая конвульсия делает Митю крепче! +${boss.damage} HP`, 'good');
@@ -121,9 +115,15 @@ function bossAttack(fs: FightState, lines: LogLine[]): void {
     healthDown(player, dmg);
     push(lines, `${boss.name} наносит ${dmg} урона`, 'bad');
   }
+
+  // Обратка героя
+  if (player.returnalValue > 0) {
+    const back = Math.floor(dmg * player.returnalValue / 100);
+    healthDown(boss, back);
+    push(lines, `🤕 Обратка героя ${boss.icon} −${back}`, 'good');
+  }
 }
 
-// ---------- Завершающие способности боссов ----------
 function bossEndSkillActivation(fs: FightState, lines: LogLine[]): void {
   const { player, boss } = fs;
 
@@ -222,7 +222,6 @@ function bossChargeSkillUp(fs: FightState): void {
   else if (boss.name === BOSS_NAMES.Mel) boss.skillMeterLevel += 1;
 }
 
-// ---------- Эффекты ----------
 function bleeding(fs: FightState, lines: LogLine[]): void {
   const { player, boss } = fs;
   if (player.bleeding && !player.immunity) {
@@ -278,7 +277,6 @@ function bossReturnal(fs: FightState, lines: LogLine[]): void {
   }
 }
 
-// ---------- Способности игрока (FightCycle.player_skill_use / skill_activation) ----------
 export function playerSkillUse(fs: FightState, lines: LogLine[]): void {
   const { player } = fs;
   if (player.cooldown <= 0 && !player.silence && player.stanTimer <= 0) {
@@ -326,9 +324,6 @@ function skillActivation(fs: FightState, lines: LogLine[]): void {
       break;
     }
     case 'temich': {
-      // В оригинале: if chance(TEMICH_SKILL_CHANCE) == False → обмен (успех).
-      // chance(x) возвращает true, если roll < x. Значит успех = !chance(21) = roll >= 21 → 80%.
-      // Но по описанию "С вероятностью 21%..." — сохраняем оригинальное поведение: обмен при !chance(21).
       if (!chance(TEMICH_SKILL_CHANCE)) {
         const tmp = player.health;
         player.health = boss.health;
@@ -344,7 +339,6 @@ function skillActivation(fs: FightState, lines: LogLine[]): void {
   }
 }
 
-// ---------- Победа (FightCycle.fight_victory) ----------
 export function fightVictory(fs: FightState, lines: LogLine[]): void {
   const { player, boss } = fs;
   player.cooldown = 0;

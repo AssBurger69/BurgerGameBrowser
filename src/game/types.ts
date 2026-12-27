@@ -3,7 +3,7 @@ export type HeroId = 'mitya' | 'sanya' | 'toshik' | 'kolya' | 'temich';
 export interface Pers {
   name: string;
   health: number;
-  maxHealth: number;   // только для UI-полоски, в логике не участвует
+  maxHealth: number;
   damage: number;
   criticalChance: number;
   missChance: number;
@@ -16,8 +16,8 @@ export interface Player extends Pers {
   icon: string;
   skillName: string;
   description: string;
-  item: string;               // 'Пусто' или имя предмета
-  allItems: string[];         // все полученные предметы/баффы за игру
+  item: string;
+  allItems: string[];
   cooldown: number;
   stanTimer: number;
   mityaElixirCount: number;
@@ -25,7 +25,8 @@ export interface Player extends Pers {
   bleeding: boolean;
   silence: boolean;
   immunity: boolean;
-  policeWanted: number;       // было bool, чиним — число
+  policeWanted: number;
+  returnalValue: number;
 }
 
 export interface Boss extends Pers {
@@ -40,7 +41,6 @@ export interface Boss extends Pers {
   bleeding: boolean;
   poison: boolean;
   preludeSkillMessage: string | null;
-  // параметры end-скиллов
   vivEndSkillDamageUp: number;
   kittyEndSkillDamage: number;
   drunkLehaEndSkillBoost: number;

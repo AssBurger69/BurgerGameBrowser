@@ -44,7 +44,7 @@ export const HEROES: HeroDef[] = [
     description: 'Хипстерский программист. Падок на разочарование.',
   },
   {
-    id: 'temich', name: 'Темыч', icon: '🤷‍♂️',
+    id: 'temich', name: 'Темич', icon: '🤷‍♂️',
     health: 800, damage: 150, criticalChance: 0, missChance: 15, lifesteal: 0, regeneration: 0,
     skillName: 'Навести суету',
     description: 'Нетикающий суетолог. Если не поймет что понес урон — значит этого не было.',
@@ -82,10 +82,10 @@ export function createPlayer(id: HeroId): Player {
     silence: false,
     immunity: false,
     policeWanted: 0,
+    returnalValue: 0,
   };
 }
 
-// Для UI-карточек
 export const HERO_SKILL_INFO: Record<HeroId, string> = {
   mitya: `Тратит ${MITYA_HEALTH_DOWN_SKILL} HP, увеличивает урон на ${MITYA_DAMAGE_UP_SKILL}. Перезарядка — 1 ход.`,
   sanya: 'Наносит боссу случайный урон от 50 до 500. Перезарядка — 3 хода.',

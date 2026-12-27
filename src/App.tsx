@@ -250,6 +250,7 @@ function BattleScreen({ session, rerender, persist, onExit }: {
   if (player.silence) playerEffects.push('🔇');
   if (player.regeneration > 0) playerEffects.push('💕');
   if (player.lifesteal > 0) playerEffects.push('🦇');
+  if (player.returnalValue > 0) playerEffects.push('🤕');
 
   const bossEffects: string[] = [];
   if (boss.poison) bossEffects.push('🦠');
@@ -257,6 +258,7 @@ function BattleScreen({ session, rerender, persist, onExit }: {
   if (boss.stanTimer > 0) bossEffects.push('💤');
   if (boss.resurrection) bossEffects.push('🧟');
   if (boss.regeneration > 0) bossEffects.push('💕');
+  if (boss.returnalValue > 0) bossEffects.push('🤕');
 
   return (
     <section className="screen battle-screen">
@@ -283,6 +285,7 @@ function BattleScreen({ session, rerender, persist, onExit }: {
             <div>Уклонение <b>{player.missChance}%</b></div>
             <div>Вампиризм <b>{player.lifesteal}%</b></div>
             <div>Реген <b>{player.regeneration}</b></div>
+            <div>Обратка <b>{player.returnalValue}%</b></div>
           </div>
         </div>
         <div className="vs">VS</div>
@@ -297,6 +300,7 @@ function BattleScreen({ session, rerender, persist, onExit }: {
             <div>Уклонение <b>{boss.missChance}%</b></div>
             <div>Вампиризм <b>{boss.lifesteal}%</b></div>
             <div>Реген <b>{boss.regeneration}</b></div>
+            <div>Обратка <b>{boss.returnalValue}%</b></div>
           </div>
         </div>
       </div>
@@ -315,7 +319,7 @@ function BattleScreen({ session, rerender, persist, onExit }: {
           disabled={player.item === 'Пусто'}
           onClick={() => act(() => session.useItem())}
         >
-          Итем {player.item === 'Пусто' ? '' : `(${player.item})`}
+          {player.item === 'Пусто' ? 'Нет предмета' : player.item}
         </button>
       </div>
 
@@ -438,6 +442,7 @@ function ShopResultScreen({ session, rerender, persist, onExit }: {
             <li>Шанс уклонения: <b>{p.missChance}%</b></li>
             <li>Вампиризм: <b>{p.lifesteal}%</b></li>
             <li>Регенерация: <b>{p.regeneration}</b></li>
+            <li>Обратка: <b>{p.returnalValue}%</b></li>
           </ul>
         </div>
       )}
