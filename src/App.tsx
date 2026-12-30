@@ -9,6 +9,7 @@ import {
   playClick,
   playAttack,
   playBossAttack,
+  playRegen,
   playNotNow,
   playBratShop,
   playStasShop,
@@ -110,7 +111,7 @@ export default function App() {
     }
     stopMusic();
   }, [session, session?.phase, session?.boss?.name, soundOn]);
-  
+
   useEffect(() => {
     const onVisibility = () => {
       if (document.hidden) {
@@ -313,7 +314,6 @@ function HeroSelect({ onStart, onBack }: {
 }
 
 // ---------- Экран 2: Вступление ----------
-// ---------- Экран 2: Вступление ----------
 function IntroScreen({ session, onContinue, onExit }: {
   session: GameSession;
   onContinue: () => void;
@@ -359,26 +359,64 @@ function BattleScreen({ session, rerender, persist, onExit }: {
   const { player, boss } = session;
   if (!boss) return null;
 
-  const act = (fn: () => void) => { fn(); rerender(); persist(session); };
   const [heroAttacking, setHeroAttacking] = useState(false);
   const [bossAttacking, setBossAttacking] = useState(false);
+  const [popup, setPopup] = useState<{ target: 'hero' | 'boss'; value: number; kind: 'damage' | 'heal' } | null>(null);
+
+  const act = (fn: () => void) => { fn(); rerender(); persist(session); };
 
   const doAttack = () => {
-    if (heroAttacking || bossAttacking) return;
+    if (heroAttacking || bossAttacking || session.phase !== 'battle' || !session.boss) return;
+
+    const bossBefore = session.boss.health;
 
     // 1. Герой атакует
     setHeroAttacking(true);
     playAttack();
-    act(() => session.playerAttack());
-
     setTimeout(() => {
-      setHeroAttacking(false);
-      // 2. Босс отвечает (если ещё жив и бой идёт)
-      if (session.boss && session.boss.health > 0 && session.phase === 'battle') {
-        setBossAttacking(true);
-        playBossAttack();
-        setTimeout(() => setBossAttacking(false), 600);
+      session.playerStrikeStep();
+      rerender();
+      const bossAfter = session.boss?.health ?? 0;
+      const dealt = Math.max(0, Math.round(bossBefore - bossAfter));
+      if (dealt > 0) {
+        setPopup({ target: 'boss', value: dealt, kind: 'damage' });
+        setTimeout(() => setPopup(null), 1200);
       }
+      setHeroAttacking(false);
+    }, 280);
+
+    // 2. Босс отвечает
+    setTimeout(() => {
+      if (!session.boss || session.boss.health <= 0 || session.phase !== 'battle') return;
+      const heroBefore = session.player.health;
+      setBossAttacking(true);
+      playBossAttack();
+      setTimeout(() => {
+        session.bossStrikeStep();
+        rerender();
+
+        const heroAfter = session.player.health;
+        const dealt = Math.max(0, Math.round(heroBefore - heroAfter));
+        if (dealt > 0) {
+          setPopup({ target: 'hero', value: dealt, kind: 'damage' });
+          setTimeout(() => setPopup(null), 1200);
+        }
+
+        const regenP = session.fs?.lastRegenPlayer ?? 0;
+        const regenB = session.fs?.lastRegenBoss ?? 0;
+        if (regenP > 0) {
+          playRegen();
+          setPopup({ target: 'hero', value: regenP, kind: 'heal' });
+          setTimeout(() => setPopup(null), 1200);
+        }
+        if (regenB > 0) {
+          playRegen();
+          setPopup({ target: 'boss', value: regenB, kind: 'heal' });
+          setTimeout(() => setPopup(null), 1200);
+        }
+
+        setBossAttacking(false);
+      }, 280);
     }, 600);
   };
 
@@ -422,7 +460,14 @@ function BattleScreen({ session, rerender, persist, onExit }: {
           <div className="effects">{playerEffects.join(' ')}</div>
           <div className="fighter-name">{player.name}</div>
           <div className="fighter-stats">
-            <div>HP <b>{Math.max(0, Math.round(player.health))}</b></div>
+            <div>
+              HP <b>{Math.max(0, Math.round(player.health))}</b>
+              {popup?.target === 'hero' && (
+                <span className={`damage-popup ${popup.kind === 'heal' ? 'heal' : ''}`}>
+                  {popup.kind === 'heal' ? '+' : '-'}{popup.value}
+                </span>
+              )}
+            </div>
             <div>Урон <b>{player.damage}</b></div>
             <div>Крит <b>{player.criticalChance}%</b></div>
             <div>Уклонение <b>{player.missChance}%</b></div>
@@ -437,7 +482,14 @@ function BattleScreen({ session, rerender, persist, onExit }: {
           <div className="effects">{bossEffects.join(' ')}</div>
           <div className="fighter-name">{boss.name}</div>
           <div className="fighter-stats">
-            <div>HP <b>{Math.max(0, Math.round(boss.health))}</b></div>
+            <div>
+              HP <b>{Math.max(0, Math.round(boss.health))}</b>
+              {popup?.target === 'boss' && (
+                <span className={`damage-popup ${popup.kind === 'heal' ? 'heal' : ''}`}>
+                  {popup.kind === 'heal' ? '+' : '-'}{popup.value}
+                </span>
+              )}
+            </div>
             <div>Урон <b>{boss.damage}</b></div>
             <div>Крит <b>{boss.criticalChance}%</b></div>
             <div>Уклонение <b>{boss.missChance}%</b></div>

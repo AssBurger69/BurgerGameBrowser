@@ -22,6 +22,8 @@ export interface FightState {
   returnalDamage: number;
   sanyaSkillDamage: number;
   kolyaHackDamageValue: number;
+  lastRegenPlayer: number;
+  lastRegenBoss: number;
 }
 
 export function createFightState(player: Player, boss: Boss, winRate: number): FightState {
@@ -31,6 +33,7 @@ export function createFightState(player: Player, boss: Boss, winRate: number): F
     playerAttackDamage: 0, bossAttackDamage: 0,
     lifestealHeal: 0, returnalDamage: 0,
     sanyaSkillDamage: 0, kolyaHackDamageValue: 0,
+    lastRegenPlayer: 0, lastRegenBoss: 0,
   };
 }
 
@@ -38,7 +41,7 @@ const push = (lines: LogLine[], text: string, kind: LogLine['kind'] = 'system') 
   lines.push({ id: Math.random(), text, kind });
 };
 
-export function attack(fs: FightState, lines: LogLine[]): void {
+export function playerStrike(fs: FightState, lines: LogLine[]): void {
   const { player, boss } = fs;
 
   player.cooldown -= 1;
@@ -54,23 +57,33 @@ export function attack(fs: FightState, lines: LogLine[]): void {
         ? BOSS_STRINGS.blackStasMiss
         : 'Босс пропустил твой урон';
     push(lines, `${missIntro} (Уворотка ${boss.missChance}%)`, 'bad');
-  } else {
-    if (player.stanTimer > 0) {
-      player.stanTimer -= 1;
-      push(lines, `${player.name} в полном отрубе (оглушение)`, 'bad');
-    } else {
-      playerAttack(fs, lines);
-      lifesteal(fs, lines);
-      bossReturnal(fs, lines);
-    }
-    if (boss.stanTimer > 0) {
-      boss.stanTimer -= 1;
-      push(lines, `${boss.name} в полном отрубе (оглушение)`, 'good');
-    } else {
-      bossAttack(fs, lines);
-    }
+    return;
   }
 
+  if (player.stanTimer > 0) {
+    player.stanTimer -= 1;
+    push(lines, `${player.name} в полном отрубе (оглушение)`, 'bad');
+    return;
+  }
+
+  playerAttack(fs, lines);
+  lifesteal(fs, lines);
+  bossReturnal(fs, lines);
+}
+
+export function bossStrike(fs: FightState, lines: LogLine[]): void {
+  const { boss } = fs;
+  if (boss.stanTimer > 0) {
+    boss.stanTimer -= 1;
+    push(lines, `${boss.name} в полном отрубе (оглушение)`, 'good');
+    return;
+  }
+  bossAttack(fs, lines);
+}
+
+export function endOfTurn(fs: FightState, lines: LogLine[]): void {
+  fs.lastRegenPlayer = 0;
+  fs.lastRegenBoss = 0;
   bossEndSkillActivation(fs, lines);
   bleeding(fs, lines);
   poison(fs, lines);
@@ -116,7 +129,6 @@ function bossAttack(fs: FightState, lines: LogLine[]): void {
     push(lines, `${boss.name} наносит ${dmg} урона`, 'bad');
   }
 
-  // Обратка героя
   if (player.returnalValue > 0) {
     const back = Math.floor(dmg * player.returnalValue / 100);
     healthDown(boss, back);
@@ -251,10 +263,12 @@ function regeneration(fs: FightState, lines: LogLine[]): void {
   const { player, boss } = fs;
   if (player.regeneration > 0) {
     healthUp(player, REGENERATION_VALUE);
+    fs.lastRegenPlayer = REGENERATION_VALUE;
     push(lines, `💕 Регенерация ${player.icon} +${REGENERATION_VALUE}`, 'good');
   }
   if (boss.regeneration > 0) {
     healthUp(boss, REGENERATION_VALUE);
+    fs.lastRegenBoss = REGENERATION_VALUE;
     push(lines, `💕 Регенерация ${boss.icon} +${REGENERATION_VALUE}`, 'bad');
   }
 }

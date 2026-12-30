@@ -4,7 +4,7 @@ import {
   BOSS_NAMES, BOSS_STRINGS, createBoss, EASY_BOSSES, MEDIUM_BOSSES, HARD_BOSSES,
 } from './bosses';
 import {
-  attack as fightAttack, createFightState, fightVictory, playerSkillUse,
+  playerStrike, bossStrike, endOfTurn, createFightState, fightVictory, playerSkillUse,
   type FightState,
 } from './fight';
 import {
@@ -111,7 +111,6 @@ export class GameSession {
     this.log = this.log.slice(0, 30);
   }
 
-  // ---------- Подбор босса и локации, экран вступления ----------
   prepareFight(): void {
     let bossName: string;
     if (this.winRate < 3) {
@@ -146,7 +145,6 @@ export class GameSession {
     this.phase = 'intro';
   }
 
-  // ---------- Начало боя после вступления ----------
   startFight(): void {
     if (!this.boss) return;
     this.fs = createFightState(this.player, this.boss, this.winRate);
@@ -243,11 +241,24 @@ export class GameSession {
     }
   }
 
-  // ---------- Ход игрока ----------
-  playerAttack(): void {
+  // ---------- Ход игрока: шаг 1 (удар героя) ----------
+  playerStrikeStep(): void {
     if (!this.fs || !this.boss || this.phase !== 'battle') return;
     const lines: LogLine[] = [];
-    fightAttack(this.fs, lines);
+    playerStrike(this.fs, lines);
+    this.log = [...lines, ...this.log].slice(0, 30);
+
+    if (this.boss.health <= 0 && this.player.health > 0) {
+      this.endFightVictory();
+    }
+  }
+
+  // ---------- Ход игрока: шаг 2 (ответ босса + конец хода) ----------
+  bossStrikeStep(): void {
+    if (!this.fs || !this.boss || this.phase !== 'battle') return;
+    const lines: LogLine[] = [];
+    bossStrike(this.fs, lines);
+    endOfTurn(this.fs, lines);
     this.log = [...lines, ...this.log].slice(0, 30);
 
     if (this.boss.health <= 0 && this.player.health > 0) {
@@ -359,7 +370,6 @@ export class GameSession {
     this.prepareFight();
   }
 
-  // ---------- Использование предмета в бою ----------
   useItem(): void {
     if (!this.fs || !this.boss || this.phase !== 'battle') return;
     if (this.player.item === 'Пусто') { this.addLog('Не прокатит, друг', 'bad'); return; }
@@ -481,7 +491,6 @@ export class GameSession {
     else if (this.player.health <= 0) { this.phase = 'lost'; this.addLog('Герой пал в бою', 'bad'); }
   }
 
-  // ---------- Сериализация ----------
   toJSON() {
     return {
       heroId: this.player.heroId,
@@ -501,6 +510,8 @@ export class GameSession {
         returnalDamage: this.fs.returnalDamage,
         sanyaSkillDamage: this.fs.sanyaSkillDamage,
         kolyaHackDamageValue: this.fs.kolyaHackDamageValue,
+        lastRegenPlayer: this.fs.lastRegenPlayer,
+        lastRegenBoss: this.fs.lastRegenBoss,
       } : null,
       location: this.location,
       locationEffects: this.locationEffects,
@@ -515,6 +526,7 @@ export class GameSession {
   static fromJSON(data: any): GameSession {
     const s = new GameSession(data.heroId);
     s.player = data.player;
+    s.player.returnalValue = s.player.returnalValue ?? 0;
     s.winRate = data.winRate ?? 0;
     s.usedBosses = data.usedBosses ?? [];
     s.usedBuffs = data.usedBuffs ?? [];
@@ -542,6 +554,8 @@ export class GameSession {
         returnalDamage: data.fs.returnalDamage ?? 0,
         sanyaSkillDamage: data.fs.sanyaSkillDamage ?? 0,
         kolyaHackDamageValue: data.fs.kolyaHackDamageValue ?? 0,
+        lastRegenPlayer: data.fs.lastRegenPlayer ?? 0,
+        lastRegenBoss: data.fs.lastRegenBoss ?? 0,
       };
     }
 

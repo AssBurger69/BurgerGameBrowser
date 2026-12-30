@@ -3,6 +3,8 @@ import type { HeroId } from './types';
 const SOURCES = {
   click: '/BurgerGameBrowser/audio/standart_button.mp3',
   attack: '/BurgerGameBrowser/audio/attack_button.mp3',
+  bossAttack: '/BurgerGameBrowser/audio/boss_attack.mp3',
+  regen: '/BurgerGameBrowser/audio/regen_sound.mp3',
   notNow: '/BurgerGameBrowser/audio/not_now_button.mp3',
   bratShop: '/BurgerGameBrowser/audio/brat_shop_button.mp3',
   stasShop: '/BurgerGameBrowser/audio/stas_shop_button.mp3',
@@ -12,7 +14,6 @@ const SOURCES = {
   toshikSkill: '/BurgerGameBrowser/audio/toshik_skill.mp3',
   kolyaSkill: '/BurgerGameBrowser/audio/kolya_skill.mp3',
   temichSkill: '/BurgerGameBrowser/audio/temich_skill.mp3',
-  bossAttack: '/BurgerGameBrowser/audio/boss_attack.mp3',
 } as const;
 
 type SfxName = keyof typeof SOURCES;
@@ -87,6 +88,7 @@ function playBuffer(name: SfxName): void {
 export function playClick(): void { playBuffer('click'); }
 export function playAttack(): void { playBuffer('attack'); }
 export function playBossAttack(): void { playBuffer('bossAttack'); }
+export function playRegen(): void { playBuffer('regen'); }
 export function playNotNow(): void { playBuffer('notNow'); }
 export function playBratShop(): void { playBuffer('bratShop'); }
 export function playStasShop(): void { playBuffer('stasShop'); }
