@@ -8,6 +8,7 @@ import { playMusic, stopMusic, playRandomMusic, resetRandomMusicHistory, pauseMu
 import {
   playClick,
   playAttack,
+  playBossAttack,
   playNotNow,
   playBratShop,
   playStasShop,
@@ -359,6 +360,27 @@ function BattleScreen({ session, rerender, persist, onExit }: {
   if (!boss) return null;
 
   const act = (fn: () => void) => { fn(); rerender(); persist(session); };
+  const [heroAttacking, setHeroAttacking] = useState(false);
+  const [bossAttacking, setBossAttacking] = useState(false);
+
+  const doAttack = () => {
+    if (heroAttacking || bossAttacking) return;
+
+    // 1. Герой атакует
+    setHeroAttacking(true);
+    playAttack();
+    act(() => session.playerAttack());
+
+    setTimeout(() => {
+      setHeroAttacking(false);
+      // 2. Босс отвечает (если ещё жив и бой идёт)
+      if (session.boss && session.boss.health > 0 && session.phase === 'battle') {
+        setBossAttacking(true);
+        playBossAttack();
+        setTimeout(() => setBossAttacking(false), 600);
+      }
+    }, 600);
+  };
 
   const totalHp = Math.max(1, player.health + boss.health);
   const playerPct = Math.max(0, Math.min(100, (player.health / totalHp) * 100));
@@ -395,7 +417,7 @@ function BattleScreen({ session, rerender, persist, onExit }: {
       </div>
 
       <div className="battle-arena">
-        <div className="fighter hero-fighter">
+        <div className={`fighter hero-fighter ${heroAttacking ? 'hero-attack' : ''} ${bossAttacking ? 'hero-hit' : ''}`}>
           <div className="fighter-icon">{player.icon}</div>
           <div className="effects">{playerEffects.join(' ')}</div>
           <div className="fighter-name">{player.name}</div>
@@ -410,7 +432,7 @@ function BattleScreen({ session, rerender, persist, onExit }: {
           </div>
         </div>
         <div className="vs">VS</div>
-        <div className="fighter boss-fighter">
+        <div className={`fighter boss-fighter ${heroAttacking ? 'boss-hit' : ''} ${bossAttacking ? 'boss-attack' : ''}`}>
           <div className="fighter-icon">{boss.icon}</div>
           <div className="effects">{bossEffects.join(' ')}</div>
           <div className="fighter-name">{boss.name}</div>
@@ -427,7 +449,7 @@ function BattleScreen({ session, rerender, persist, onExit }: {
       </div>
 
       <div className="battle-actions">
-        <button className="pixel-btn" onClick={() => { playAttack(); act(() => session.playerAttack()); }}>Атака</button>
+        <button className="pixel-btn" onClick={doAttack}>Атака</button>
         <button
           className="pixel-btn"
           onClick={() => {

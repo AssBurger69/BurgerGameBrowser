@@ -406,3 +406,53 @@ body {
   .shop-btn { width: 100%; }
   .stat-list { grid-template-columns: 1fr; }
 }
+
+@keyframes heroAttack {
+  0%   { transform: translateX(0); }
+  25%  { transform: translateX(-12px); }   /* замах влево */
+  50%  { transform: translateX(28px); }    /* резкий удар вправо */
+  75%  { transform: translateX(0); }
+  100% { transform: translateX(0); }
+}
+
+@keyframes bossHit {
+  0%   { transform: translateX(0); }
+  20%  { transform: translateX(-6px); }
+  40%  { transform: translateX(6px); }
+  60%  { transform: translateX(-4px); }
+  80%  { transform: translateX(4px); }
+  100% { transform: translateX(0); }
+}
+
+.hero-fighter.hero-attack {
+  animation: heroAttack 0.55s ease-in-out;
+}
+.boss-fighter.boss-hit {
+  animation: bossHit 0.35s ease-in-out;
+  animation-delay: 0.22s; /* дрожание начинается в момент удара */
+}
+
+@keyframes bossAttack {
+  0%   { transform: translateX(0); }
+  25%  { transform: translateX(12px); }    /* замах вправо */
+  50%  { transform: translateX(-28px); }   /* резкий удар влево */
+  75%  { transform: translateX(0); }
+  100% { transform: translateX(0); }
+}
+
+@keyframes heroHit {
+  0%   { transform: translateX(0); }
+  20%  { transform: translateX(6px); }
+  40%  { transform: translateX(-6px); }
+  60%  { transform: translateX(4px); }
+  80%  { transform: translateX(-4px); }
+  100% { transform: translateX(0); }
+}
+
+.boss-fighter.boss-attack {
+  animation: bossAttack 0.55s ease-in-out;
+}
+.hero-fighter.hero-hit {
+  animation: heroHit 0.35s ease-in-out;
+  animation-delay: 0.22s;
+}
