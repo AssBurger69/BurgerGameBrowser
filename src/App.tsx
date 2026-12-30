@@ -4,7 +4,7 @@ import { HEROES, HERO_SKILL_INFO, type HeroDef } from './game/heroes';
 import { GameSession, type BuffDef, type ItemDef } from './game/session';
 import { saveSessionToVK, loadSessionFromVK, clearSessionInVK } from './game/vkStorage';
 import { upsertLeaderboard, getLeaderboard, type LeaderboardEntry } from './game/leaderboard';
-import { playMusic, stopMusic } from './game/music';
+import { playMusic, stopMusic, playRandomMusic, resetRandomMusicHistory, pauseMusic, resumeMusic } from './game/music';
 import {
   playClick,
   playAttack,
@@ -18,6 +18,20 @@ import {
 } from './game/sfx';
 
 type VkUser = { vkId: number; firstName?: string; lastName?: string; photoUrl?: string };
+
+const BATTLE_TRACKS = [
+  '/BurgerGameBrowser/audio/boss_fight_1.mp3',
+  '/BurgerGameBrowser/audio/boss_fight_2.mp3',
+  '/BurgerGameBrowser/audio/boss_fight_3.mp3',
+  '/BurgerGameBrowser/audio/boss_fight_4.mp3',
+  '/BurgerGameBrowser/audio/boss_fight_5.mp3',
+  '/BurgerGameBrowser/audio/boss_fight_6.mp3',
+  '/BurgerGameBrowser/audio/boss_fight_7.mp3',
+  '/BurgerGameBrowser/audio/boss_fight_8.mp3',
+  '/BurgerGameBrowser/audio/boss_fight_9.mp3',
+  '/BurgerGameBrowser/audio/boss_fight_10.mp3',
+  '/BurgerGameBrowser/audio/boss_fight_11.mp3',
+];
 
 async function getVkUser(): Promise<VkUser | null> {
   try {
@@ -73,18 +87,52 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (soundOn && !session) {
-      playMusic('/BurgerGameBrowser/audio/main_menu.mp3');
-    } else {
+    if (!soundOn) {
       stopMusic();
+      return;
     }
-  }, [session, soundOn]);
+    if (!session) {
+      playMusic('/BurgerGameBrowser/audio/main_menu.mp3');
+      return;
+    }
+    if (session.phase === 'battle' && session.boss) {
+      if (session.boss.name === 'Король Макар') {
+        playMusic('/BurgerGameBrowser/audio/makar_fight_song.mp3');
+      } else {
+        playRandomMusic(BATTLE_TRACKS);
+      }
+      return;
+    }
+    stopMusic();
+  }, [session, session?.phase, session?.boss?.name, soundOn]);
+
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.hidden) {
+        pauseMusic();
+      } else {
+        resumeMusic();
+      }
+    };
+    const onPageHide = () => pauseMusic();
+    const onPageShow = () => resumeMusic();
+
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', onPageHide);
+    window.addEventListener('pageshow', onPageShow);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', onPageHide);
+      window.removeEventListener('pageshow', onPageShow);
+    };
+  }, []);
 
   const persist = async (s: GameSession) => {
     try { await saveSessionToVK(s.toJSON()); } catch { /* ignore */ }
   };
 
   const startNew = (heroId: HeroDef['id']) => {
+    resetRandomMusicHistory();
     const s = new GameSession(heroId);
     setSession(s);
     setSaved(null);
@@ -101,6 +149,7 @@ export default function App() {
   };
 
   const backToMenu = () => {
+    resetRandomMusicHistory();
     setSession(null);
     setSaved(null);
     clearSessionInVK().catch(() => {});
@@ -131,9 +180,7 @@ export default function App() {
           onNewGameStart={startNew}
           onLeaderboard={() => setShowLeaderboard(true)}
           soundOn={soundOn}
-          onToggleSound={() => {
-            setSoundOn(v => !v);
-          }}
+          onToggleSound={() => setSoundOn(v => !v)}
         />
       )}
 
