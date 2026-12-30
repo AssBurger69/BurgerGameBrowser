@@ -95,6 +95,10 @@ export default function App() {
       playMusic('/BurgerGameBrowser/audio/main_menu.mp3');
       return;
     }
+    if (session.phase === 'intro') {
+      playMusic('/BurgerGameBrowser/audio/location_sound.mp3', false);
+      return;
+    }
     if (session.phase === 'battle' && session.boss) {
       if (session.boss.name === 'Король Макар') {
         playMusic('/BurgerGameBrowser/audio/makar_fight_song.mp3');
@@ -105,7 +109,7 @@ export default function App() {
     }
     stopMusic();
   }, [session, session?.phase, session?.boss?.name, soundOn]);
-
+  
   useEffect(() => {
     const onVisibility = () => {
       if (document.hidden) {
@@ -308,6 +312,7 @@ function HeroSelect({ onStart, onBack }: {
 }
 
 // ---------- Экран 2: Вступление ----------
+// ---------- Экран 2: Вступление ----------
 function IntroScreen({ session, onContinue, onExit }: {
   session: GameSession;
   onContinue: () => void;
@@ -315,19 +320,26 @@ function IntroScreen({ session, onContinue, onExit }: {
 }) {
   return (
     <section className="screen intro-screen">
-      <div className="intro-box">
+      <div className="intro-block intro-drop intro-drop-1">
         <div className="intro-hello">Добро пожаловать в...</div>
-        <div className="intro-location">{session.location?.icon} {session.location?.name}</div>
-        <div className="intro-desc">{session.location?.description}</div>
-        {session.locationEffects.length > 0 && (
-          <div className="intro-effects">
-            <div className="intro-effects-title">Эффекты локации:</div>
-            <ul>
-              {session.locationEffects.map((e, i) => <li key={i}>{e}</li>)}
-            </ul>
-          </div>
-        )}
       </div>
+
+      <div className="intro-block intro-drop intro-drop-2">
+        <div className="intro-location">
+          {session.location?.icon} {session.location?.name}
+        </div>
+        <div className="intro-desc">{session.location?.description}</div>
+      </div>
+
+      {session.locationEffects.length > 0 && (
+        <div className="intro-block intro-effects intro-drop intro-drop-3">
+          <div className="intro-effects-title">Эффекты локации:</div>
+          <ul>
+            {session.locationEffects.map((e, i) => <li key={i}>{e}</li>)}
+          </ul>
+        </div>
+      )}
+
       <div className="screen-actions">
         <button className="pixel-btn primary" onClick={() => { playClick(); onContinue(); }}>Продолжить</button>
         <button className="pixel-btn" onClick={() => { playClick(); onExit(); }}>Выход</button>

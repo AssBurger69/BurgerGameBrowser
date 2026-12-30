@@ -72,6 +72,14 @@ body {
   color: #12141c;
   border-color: #c79a2e;
 }
+
+/* Меню */
+.menu-screen {
+  position: relative;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
 .sound-toggle {
   position: absolute;
   top: 12px;
@@ -90,12 +98,6 @@ body {
 }
 .sound-toggle:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 #000; }
 
-/* Меню */
-.menu-screen {
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-}
 .logo-block { margin-bottom: 24px; }
 .logo-title {
   font-family: 'Press Start 2P', monospace;
@@ -168,30 +170,43 @@ body {
   justify-content: center;
   text-align: center;
 }
-.intro-box {
+.intro-block {
   border: 2px solid var(--border);
   background: var(--panel);
-  padding: 24px;
+  padding: 16px 20px;
   box-shadow: 6px 6px 0 #000;
   max-width: 480px;
+  width: 100%;
+  text-align: center;
 }
-.intro-hello { color: var(--muted); margin-bottom: 8px; }
+.intro-hello { color: var(--muted); font-size: 16px; }
 .intro-location {
   font-family: 'Press Start 2P', monospace;
-  font-size: 16px;
+  font-size: 18px;
   color: var(--accent);
-  margin-bottom: 12px;
+  margin-bottom: 8px;
 }
-.intro-desc { font-size: 14px; }
-.intro-effects {
-  margin-top: 12px;
-  text-align: left;
-  border-top: 2px solid var(--border);
-  padding-top: 10px;
-}
+.intro-desc { font-size: 14px; color: var(--muted); }
+.intro-effects { text-align: left; }
 .intro-effects-title { color: var(--accent); font-size: 14px; margin-bottom: 4px; }
 .intro-effects ul { margin: 0; padding-left: 18px; }
 .intro-effects li { font-size: 13px; color: var(--text); }
+
+@keyframes dropIn {
+  0% {
+    opacity: 0;
+    transform: translateY(-40px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.intro-drop { animation: dropIn 0.25s ease-out both; }
+.intro-drop-1 { animation-delay: 0.05s; }
+.intro-drop-2 { animation-delay: 0.45s; }
+.intro-drop-3 { animation-delay: 0.95s; }
+
 .screen-actions {
   display: flex;
   gap: 12px;
@@ -378,7 +393,7 @@ body {
 
 @media (max-width: 560px) {
   .shell { padding: 12px 10px 30px; }
-  .logo-title { font-size: 22px; }
+  .logo-title { font-size: 30px; }
   .battle-arena { grid-template-columns: 1fr 24px 1fr; gap: 6px; }
   .fighter { padding: 8px; }
   .fighter-icon { font-size: 28px; }
