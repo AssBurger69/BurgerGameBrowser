@@ -24,6 +24,10 @@ export interface FightState {
   kolyaHackDamageValue: number;
   lastRegenPlayer: number;
   lastRegenBoss: number;
+  lastPoisonPlayer: number;
+  lastPoisonBoss: number;
+  lastBleedPlayer: number;
+  lastBleedBoss: number;
 }
 
 export function createFightState(player: Player, boss: Boss, winRate: number): FightState {
@@ -34,6 +38,8 @@ export function createFightState(player: Player, boss: Boss, winRate: number): F
     lifestealHeal: 0, returnalDamage: 0,
     sanyaSkillDamage: 0, kolyaHackDamageValue: 0,
     lastRegenPlayer: 0, lastRegenBoss: 0,
+    lastPoisonPlayer: 0, lastPoisonBoss: 0,
+    lastBleedPlayer: 0, lastBleedBoss: 0,
   };
 }
 
@@ -81,13 +87,29 @@ export function bossStrike(fs: FightState, lines: LogLine[]): void {
   bossAttack(fs, lines);
 }
 
-export function endOfTurn(fs: FightState, lines: LogLine[]): void {
+export function regenStep(fs: FightState, lines: LogLine[]): void {
   fs.lastRegenPlayer = 0;
   fs.lastRegenBoss = 0;
-  bossEndSkillActivation(fs, lines);
-  bleeding(fs, lines);
-  poison(fs, lines);
   regeneration(fs, lines);
+}
+
+export function poisonStep(fs: FightState, lines: LogLine[]): void {
+  fs.lastPoisonPlayer = 0;
+  fs.lastPoisonBoss = 0;
+  poison(fs, lines);
+}
+
+export function bleedStep(fs: FightState, lines: LogLine[]): void {
+  fs.lastBleedPlayer = 0;
+  fs.lastBleedBoss = 0;
+  bleeding(fs, lines);
+}
+
+export function bossEndSkillStep(fs: FightState, lines: LogLine[]): void {
+  bossEndSkillActivation(fs, lines);
+}
+
+export function bossChargeStep(fs: FightState): void {
   bossChargeSkillUp(fs);
 }
 
@@ -238,10 +260,12 @@ function bleeding(fs: FightState, lines: LogLine[]): void {
   const { player, boss } = fs;
   if (player.bleeding && !player.immunity) {
     healthDown(player, BLEEDING_DAMAGE);
+    fs.lastBleedPlayer = BLEEDING_DAMAGE;
     push(lines, `🩸 Кровотечка! ${player.icon} −${BLEEDING_DAMAGE}`, 'bad');
   }
   if (boss.bleeding) {
     healthDown(boss, BLEEDING_DAMAGE);
+    fs.lastBleedBoss = BLEEDING_DAMAGE;
     push(lines, `🩸 Кровотечка! ${boss.icon} −${BLEEDING_DAMAGE}`, 'good');
   }
 }
@@ -249,11 +273,15 @@ function bleeding(fs: FightState, lines: LogLine[]): void {
 function poison(fs: FightState, lines: LogLine[]): void {
   const { player, boss } = fs;
   if (player.poison && !player.immunity) {
-    healthDown(player, Math.floor(player.health * fs.poisonDamage / 100));
+    const dmg = Math.floor(player.health * fs.poisonDamage / 100);
+    healthDown(player, dmg);
+    fs.lastPoisonPlayer = dmg;
     push(lines, `🦠 Отравление ${player.icon} −${fs.poisonDamage}%`, 'bad');
   }
   if (boss.poison) {
-    healthDown(boss, Math.floor(boss.health * fs.poisonDamage / 100));
+    const dmg = Math.floor(boss.health * fs.poisonDamage / 100);
+    healthDown(boss, dmg);
+    fs.lastPoisonBoss = dmg;
     push(lines, `🦠 Отравление ${boss.icon} −${fs.poisonDamage}%`, 'good');
   }
   fs.poisonDamage += 10;

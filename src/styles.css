@@ -193,10 +193,10 @@ body {
   0%   { opacity: 0; transform: translateY(-40px); }
   100% { opacity: 1; transform: translateY(0); }
 }
-.intro-drop { animation: dropIn 0.45s ease-out both; }
-.intro-drop-1 { animation-delay: 0.05s; }
-.intro-drop-2 { animation-delay: 0.35s; }
-.intro-drop-3 { animation-delay: 0.65s; }
+.intro-drop { animation: dropIn 0.25s ease-out both; }
+.intro-drop-1 { animation-delay: 0.10s; }
+.intro-drop-2 { animation-delay: 0.65s; }
+.intro-drop-3 { animation-delay: 1.05s; }
 
 .screen-actions {
   display: flex;

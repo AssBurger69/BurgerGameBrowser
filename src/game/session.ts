@@ -4,7 +4,9 @@ import {
   BOSS_NAMES, BOSS_STRINGS, createBoss, EASY_BOSSES, MEDIUM_BOSSES, HARD_BOSSES,
 } from './bosses';
 import {
-  playerStrike, bossStrike, endOfTurn, createFightState, fightVictory, playerSkillUse,
+  playerStrike, bossStrike, regenStep as fightRegenStep, poisonStep as fightPoisonStep,
+  bleedStep as fightBleedStep, bossEndSkillStep as fightBossEndSkillStep,
+  bossChargeStep as fightBossChargeStep, createFightState, fightVictory, playerSkillUse,
   type FightState,
 } from './fight';
 import {
@@ -18,7 +20,6 @@ import {
   SLEDOVATEL_DRUGS, SLEDOVATEL_DAMAGE_DOWN,
 } from './constants';
 
-// ---------- Баффы ----------
 export interface BuffDef {
   name: string;
   description: string;
@@ -44,7 +45,6 @@ const BUFFS: BuffDef[] = [
   { name: 'Благословение Макара', description: 'Святейший Король Макар снизошел на тебя!', health: 30, damage: 30, criticalChance: 10, missChance: 0, lifesteal: 0 },
 ];
 
-// ---------- Предметы ----------
 export interface ItemDef { name: string; description: string; }
 
 const ITEMS: ItemDef[] = [
@@ -64,7 +64,6 @@ const ITEMS: ItemDef[] = [
   { name: 'Мадам', description: 'Мадам умиротворяет всех вокруг тебя' },
 ];
 
-// ---------- Локации ----------
 interface LocationDef {
   name: string;
   icon: string;
@@ -82,7 +81,6 @@ const LOCATIONS: LocationDef[] = [
   { name: '25й этаж', icon: '💀', description: 'Святое место, где настоящие убийцы смотрят в пол', health: 0, damage: -50, criticalChance: -10 },
 ];
 
-// ---------- Сессия ----------
 export class GameSession {
   player: Player;
   boss: Boss | null = null;
@@ -241,31 +239,66 @@ export class GameSession {
     }
   }
 
-  // ---------- Ход игрока: шаг 1 (удар героя) ----------
   playerStrikeStep(): void {
     if (!this.fs || !this.boss || this.phase !== 'battle') return;
     const lines: LogLine[] = [];
     playerStrike(this.fs, lines);
     this.log = [...lines, ...this.log].slice(0, 30);
 
-    if (this.boss.health <= 0 && this.player.health > 0) {
-      this.endFightVictory();
-    }
   }
 
-  // ---------- Ход игрока: шаг 2 (ответ босса + конец хода) ----------
   bossStrikeStep(): void {
     if (!this.fs || !this.boss || this.phase !== 'battle') return;
     const lines: LogLine[] = [];
     bossStrike(this.fs, lines);
-    endOfTurn(this.fs, lines);
     this.log = [...lines, ...this.log].slice(0, 30);
 
-    if (this.boss.health <= 0 && this.player.health > 0) {
-      this.endFightVictory();
-    } else if (this.player.health <= 0) {
+  }
+
+  regenStep(): void {
+    if (!this.fs || !this.boss || this.phase !== 'battle') return;
+    const lines: LogLine[] = [];
+    fightRegenStep(this.fs, lines);
+    this.log = [...lines, ...this.log].slice(0, 30);
+  }
+
+  poisonStep(): void {
+    if (!this.fs || !this.boss || this.phase !== 'battle') return;
+    const lines: LogLine[] = [];
+    fightPoisonStep(this.fs, lines);
+    this.log = [...lines, ...this.log].slice(0, 30);
+  }
+
+  bleedStep(): void {
+    if (!this.fs || !this.boss || this.phase !== 'battle') return;
+    const lines: LogLine[] = [];
+    fightBleedStep(this.fs, lines);
+    this.log = [...lines, ...this.log].slice(0, 30);
+  }
+
+    bossEndSkillStep(): void {
+    if (!this.fs || !this.boss || this.phase !== 'battle') return;
+    const lines: LogLine[] = [];
+    fightBossEndSkillStep(this.fs, lines);
+    this.log = [...lines, ...this.log].slice(0, 30);
+  }
+
+  bossChargeStep(): void {
+    if (!this.fs || !this.boss || this.phase !== 'battle') return;
+    fightBossChargeStep(this.fs);
+  }
+
+  /** Resolve terminal battle state after the visual event queue has shown all events. */
+  resolveBattleOutcome(): void {
+    if (this.phase !== 'battle' || !this.boss) return;
+    // Simultaneous knockout is a defeat, matching the original boss-strike priority.
+    if (this.player.health <= 0) {
+      this.player.health = 0;
       this.phase = 'lost';
       this.addLog('Герой пал в бою', 'bad');
+    } else if (this.boss.health <= 0) {
+      this.boss.health = 0;
+      this.endFightVictory();
     }
   }
 
@@ -275,12 +308,7 @@ export class GameSession {
     playerSkillUse(this.fs, lines);
     this.log = [...lines, ...this.log].slice(0, 30);
 
-    if (this.boss.health <= 0 && this.player.health > 0) {
-      this.endFightVictory();
-    } else if (this.player.health <= 0) {
-      this.phase = 'lost';
-      this.addLog('Герой пал в бою', 'bad');
-    }
+    this.resolveBattleOutcome();
   }
 
   private endFightVictory(): void {
@@ -300,7 +328,6 @@ export class GameSession {
     this.fs = null;
   }
 
-  // ---------- Магазины ----------
   chooseShop(kind: 'items' | 'stats'): void {
     this.shopChoice = kind;
     if (kind === 'stats') {
@@ -512,6 +539,10 @@ export class GameSession {
         kolyaHackDamageValue: this.fs.kolyaHackDamageValue,
         lastRegenPlayer: this.fs.lastRegenPlayer,
         lastRegenBoss: this.fs.lastRegenBoss,
+        lastPoisonPlayer: this.fs.lastPoisonPlayer,
+        lastPoisonBoss: this.fs.lastPoisonBoss,
+        lastBleedPlayer: this.fs.lastBleedPlayer,
+        lastBleedBoss: this.fs.lastBleedBoss,
       } : null,
       location: this.location,
       locationEffects: this.locationEffects,
@@ -556,6 +587,10 @@ export class GameSession {
         kolyaHackDamageValue: data.fs.kolyaHackDamageValue ?? 0,
         lastRegenPlayer: data.fs.lastRegenPlayer ?? 0,
         lastRegenBoss: data.fs.lastRegenBoss ?? 0,
+        lastPoisonPlayer: data.fs.lastPoisonPlayer ?? 0,
+        lastPoisonBoss: data.fs.lastPoisonBoss ?? 0,
+        lastBleedPlayer: data.fs.lastBleedPlayer ?? 0,
+        lastBleedBoss: data.fs.lastBleedBoss ?? 0,
       };
     }
 

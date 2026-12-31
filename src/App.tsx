@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { LogLine } from './game/types';
 import { HEROES, HERO_SKILL_INFO, type HeroDef } from './game/heroes';
 import { GameSession, type BuffDef, type ItemDef } from './game/session';
@@ -10,6 +10,8 @@ import {
   playAttack,
   playBossAttack,
   playRegen,
+  playPoison,
+  playBleed,
   playNotNow,
   playBratShop,
   playStasShop,
@@ -225,7 +227,6 @@ export default function App() {
   );
 }
 
-// ---------- Экран 0: Меню ----------
 function MenuScreen({ hasSave, onContinue, onNewGameStart, onLeaderboard, soundOn, onToggleSound }: {
   hasSave: boolean;
   onContinue: () => void;
@@ -270,7 +271,6 @@ function MenuScreen({ hasSave, onContinue, onNewGameStart, onLeaderboard, soundO
   );
 }
 
-// ---------- Экран 1: Выбор героя ----------
 function HeroSelect({ onStart, onBack }: {
   onStart: (id: HeroDef['id']) => void;
   onBack: () => void;
@@ -313,7 +313,6 @@ function HeroSelect({ onStart, onBack }: {
   );
 }
 
-// ---------- Экран 2: Вступление ----------
 function IntroScreen({ session, onContinue, onExit }: {
   session: GameSession;
   onContinue: () => void;
@@ -349,7 +348,14 @@ function IntroScreen({ session, onContinue, onExit }: {
   );
 }
 
-// ---------- Экран 3: Бой ----------
+type Popup = {
+  target: 'hero' | 'boss';
+  value: number;
+  kind: 'damage' | 'heal';
+  icon?: string;
+  sound?: () => void;
+};
+
 function BattleScreen({ session, rerender, persist, onExit }: {
   session: GameSession;
   rerender: () => void;
@@ -361,63 +367,79 @@ function BattleScreen({ session, rerender, persist, onExit }: {
 
   const [heroAttacking, setHeroAttacking] = useState(false);
   const [bossAttacking, setBossAttacking] = useState(false);
-  const [popup, setPopup] = useState<{ target: 'hero' | 'boss'; value: number; kind: 'damage' | 'heal' } | null>(null);
+  const [currentPopup, setCurrentPopup] = useState<Popup | null>(null);
+  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+  const wait = (ms: number) => new Promise<void>(resolve => window.setTimeout(resolve, ms));
 
-  const act = (fn: () => void) => { fn(); rerender(); persist(session); };
+  const showEvent = async (target: 'hero' | 'boss', before: number, after: number, sound?: () => void, icon?: string) => {
+    const delta = Math.round(after - before);
+    if (!delta) return;
+    sound?.();
+    setCurrentPopup({ target, value: Math.abs(delta), kind: delta > 0 ? 'heal' : 'damage', icon });
+    rerender();
+    await wait(760);
+    setCurrentPopup(null);
+    await wait(120);
+  };
 
-  const doAttack = () => {
-    if (heroAttacking || bossAttacking || session.phase !== 'battle' || !session.boss) return;
+  const act = (fn: () => void) => {
+    if (busyRef.current) return;
+    fn(); rerender(); persist(session);
+  };
 
-    const bossBefore = session.boss.health;
-
-    // 1. Герой атакует
-    setHeroAttacking(true);
-    playAttack();
-    setTimeout(() => {
-      session.playerStrikeStep();
-      rerender();
-      const bossAfter = session.boss?.health ?? 0;
-      const dealt = Math.max(0, Math.round(bossBefore - bossAfter));
-      if (dealt > 0) {
-        setPopup({ target: 'boss', value: dealt, kind: 'damage' });
-        setTimeout(() => setPopup(null), 1200);
-      }
+  const doAttack = async () => {
+    if (busyRef.current || session.phase !== 'battle' || !session.boss) return;
+    busyRef.current = true; setBusy(true);
+    try {
+      // 1. Удар героя
+      const p0 = session.player.health, b0 = session.boss.health;
+      setHeroAttacking(true); playAttack(); await wait(280);
+      session.playerStrikeStep(); rerender();
+      const b1 = session.boss?.health ?? b0;
+      await showEvent('boss', b0, b1);
+      const p1 = session.player.health;
+      await showEvent('hero', p0, p1, p1 > p0 ? playRegen : undefined, p1 > p0 ? '💕' : undefined);
       setHeroAttacking(false);
-    }, 280);
+      if (session.phase !== 'battle' || !session.boss || session.boss.health <= 0 || session.player.health <= 0) {
+        session.resolveBattleOutcome(); rerender(); await persist(session); return;
+      }
 
-    // 2. Босс отвечает
-    setTimeout(() => {
-      if (!session.boss || session.boss.health <= 0 || session.phase !== 'battle') return;
-      const heroBefore = session.player.health;
-      setBossAttacking(true);
-      playBossAttack();
-      setTimeout(() => {
-        session.bossStrikeStep();
-        rerender();
+      // 2. Ответ босса
+      const hpBeforeBoss = session.player.health, bossBeforeBoss = session.boss.health;
+      setBossAttacking(true); playBossAttack(); await wait(280);
+      session.bossStrikeStep(); rerender();
+      const hpAfterBoss = session.player.health, bossAfterBoss = session.boss.health;
+      await showEvent('hero', hpBeforeBoss, hpAfterBoss);
+      await showEvent('boss', bossBeforeBoss, bossAfterBoss);
+      setBossAttacking(false);
+      if (session.player.health <= 0 || !session.boss || session.boss.health <= 0) {
+        session.resolveBattleOutcome(); rerender(); await persist(session); return;
+      }
+      if (session.phase !== 'battle') return;
 
-        const heroAfter = session.player.health;
-        const dealt = Math.max(0, Math.round(heroBefore - heroAfter));
-        if (dealt > 0) {
-          setPopup({ target: 'hero', value: dealt, kind: 'damage' });
-          setTimeout(() => setPopup(null), 1200);
-        }
+      // 3. Эффекты конца хода по очереди
+      const runStatus = async (step: () => void, sound: () => void, icon: string) => {
+        if (session.phase !== 'battle' || !session.boss) return;
+        const ph = session.player.health, bh = session.boss.health;
+        step(); rerender();
+        const ph2 = session.player.health, bh2 = session.boss.health;
+        await showEvent('hero', ph, ph2, ph2 !== ph ? sound : undefined, icon);
+        await showEvent('boss', bh, bh2, bh2 !== bh ? sound : undefined, icon);
+        if (session.player.health <= 0 || !session.boss || session.boss.health <= 0) session.resolveBattleOutcome();
+      };
 
-        const regenP = session.fs?.lastRegenPlayer ?? 0;
-        const regenB = session.fs?.lastRegenBoss ?? 0;
-        if (regenP > 0) {
-          playRegen();
-          setPopup({ target: 'hero', value: regenP, kind: 'heal' });
-          setTimeout(() => setPopup(null), 1200);
-        }
-        if (regenB > 0) {
-          playRegen();
-          setPopup({ target: 'boss', value: regenB, kind: 'heal' });
-          setTimeout(() => setPopup(null), 1200);
-        }
-
-        setBossAttacking(false);
-      }, 280);
-    }, 600);
+      await runStatus(() => session.bossEndSkillStep(), playBossAttack, '👿');
+      await runStatus(() => session.regenStep(), playRegen, '💕');
+      await runStatus(() => session.poisonStep(), playPoison, '🦠');
+      await runStatus(() => session.bleedStep(), playBleed, '🩸');
+      session.bossChargeStep();
+      session.resolveBattleOutcome();
+      rerender(); await persist(session);
+    } finally {
+      setHeroAttacking(false); setBossAttacking(false);
+      busyRef.current = false; setBusy(false); rerender();
+    }
   };
 
   const totalHp = Math.max(1, player.health + boss.health);
@@ -462,9 +484,10 @@ function BattleScreen({ session, rerender, persist, onExit }: {
           <div className="fighter-stats">
             <div>
               HP <b>{Math.max(0, Math.round(player.health))}</b>
-              {popup?.target === 'hero' && (
-                <span className={`damage-popup ${popup.kind === 'heal' ? 'heal' : ''}`}>
-                  {popup.kind === 'heal' ? '+' : '-'}{popup.value}
+              {currentPopup?.target === 'hero' && (
+                <span className={`damage-popup ${currentPopup.kind === 'heal' ? 'heal' : ''}`}>
+                  {currentPopup.kind === 'heal' ? '+' : '-'}{currentPopup.value}
+                  {currentPopup.icon ? ` ${currentPopup.icon}` : ''}
                 </span>
               )}
             </div>
@@ -484,9 +507,10 @@ function BattleScreen({ session, rerender, persist, onExit }: {
           <div className="fighter-stats">
             <div>
               HP <b>{Math.max(0, Math.round(boss.health))}</b>
-              {popup?.target === 'boss' && (
-                <span className={`damage-popup ${popup.kind === 'heal' ? 'heal' : ''}`}>
-                  {popup.kind === 'heal' ? '+' : '-'}{popup.value}
+              {currentPopup?.target === 'boss' && (
+                <span className={`damage-popup ${currentPopup.kind === 'heal' ? 'heal' : ''}`}>
+                  {currentPopup.kind === 'heal' ? '+' : '-'}{currentPopup.value}
+                  {currentPopup.icon ? ` ${currentPopup.icon}` : ''}
                 </span>
               )}
             </div>
@@ -501,11 +525,11 @@ function BattleScreen({ session, rerender, persist, onExit }: {
       </div>
 
       <div className="battle-actions">
-        <button className="pixel-btn" onClick={doAttack}>Атака</button>
+        <button className="pixel-btn" onClick={doAttack} disabled={busy}>Атака</button>
         <button
           className="pixel-btn"
           onClick={() => {
-            if (player.silence || player.stanTimer > 0 || player.cooldown > 0) { playNotNow(); return; }
+            if (busy || player.silence || player.stanTimer > 0 || player.cooldown > 0) { playNotNow(); return; }
             playSkill(player.heroId);
             act(() => session.playerSkill());
           }}
@@ -515,7 +539,7 @@ function BattleScreen({ session, rerender, persist, onExit }: {
         <button
           className="pixel-btn"
           onClick={() => {
-            if (player.item === 'Пусто') { playNotNow(); return; }
+            if (busy || player.item === 'Пусто') { playNotNow(); return; }
             act(() => session.useItem());
           }}
         >
@@ -535,7 +559,6 @@ function BattleScreen({ session, rerender, persist, onExit }: {
   );
 }
 
-// ---------- Экран 4: Поражение ----------
 function LostScreen({ session, onRestart, onLeaderboard }: {
   session: GameSession;
   onRestart: () => void;
@@ -559,7 +582,6 @@ function LostScreen({ session, onRestart, onLeaderboard }: {
   );
 }
 
-// ---------- Экран 5: Победа ----------
 function VictoryScreen({ session, rerender, persist, onExit }: {
   session: GameSession;
   rerender: () => void;
@@ -585,7 +607,6 @@ function VictoryScreen({ session, rerender, persist, onExit }: {
   );
 }
 
-// ---------- Экран 6: Магазин ----------
 function ShopScreen({ session, rerender, persist, onExit }: {
   session: GameSession;
   rerender: () => void;
@@ -617,7 +638,6 @@ function ShopScreen({ session, rerender, persist, onExit }: {
   );
 }
 
-// ---------- Экран 7: Итог магазина ----------
 function ShopResultScreen({ session, rerender, persist, onExit }: {
   session: GameSession;
   rerender: () => void;
@@ -659,7 +679,6 @@ function ShopResultScreen({ session, rerender, persist, onExit }: {
   );
 }
 
-// ---------- Экран финала: победа над Макаром ----------
 function WonScreen({ session, onExit }: { session: GameSession; onExit: () => void }) {
   return (
     <section className="screen center-screen">
@@ -673,7 +692,6 @@ function WonScreen({ session, onExit }: { session: GameSession; onExit: () => vo
   );
 }
 
-// ---------- Модалка рейтинга ----------
 function LeaderboardModal({ onClose }: { onClose: () => void }) {
   const [rows, setRows] = useState<LeaderboardEntry[] | null>(null);
   const [err, setErr] = useState<string | null>(null);

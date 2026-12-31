@@ -5,6 +5,8 @@ const SOURCES = {
   attack: '/BurgerGameBrowser/audio/attack_button.mp3',
   bossAttack: '/BurgerGameBrowser/audio/boss_attack.mp3',
   regen: '/BurgerGameBrowser/audio/regen_sound.mp3',
+  poison: '/BurgerGameBrowser/audio/poison_sound.mp3',
+  bleed: '/BurgerGameBrowser/audio/bleed_sound.mp3',
   notNow: '/BurgerGameBrowser/audio/not_now_button.mp3',
   bratShop: '/BurgerGameBrowser/audio/brat_shop_button.mp3',
   stasShop: '/BurgerGameBrowser/audio/stas_shop_button.mp3',
@@ -89,6 +91,8 @@ export function playClick(): void { playBuffer('click'); }
 export function playAttack(): void { playBuffer('attack'); }
 export function playBossAttack(): void { playBuffer('bossAttack'); }
 export function playRegen(): void { playBuffer('regen'); }
+export function playPoison(): void { playBuffer('poison'); }
+export function playBleed(): void { playBuffer('bleed'); }
 export function playNotNow(): void { playBuffer('notNow'); }
 export function playBratShop(): void { playBuffer('bratShop'); }
 export function playStasShop(): void { playBuffer('stasShop'); }
